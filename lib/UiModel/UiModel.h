@@ -62,6 +62,12 @@ constexpr size_t kPinLen = 4;
 // from being a recognizable constant across devices.
 uint32_t pinHash(uint32_t salt, const uint8_t digits[kPinLen]);
 
+// Modes a mirrored thermostat offers (DisplayState::therm.modesMask, #234).
+constexpr uint8_t kThermModeOff  = 1u << 0;
+constexpr uint8_t kThermModeHeat = 1u << 1;
+constexpr uint8_t kThermModeCool = 1u << 2;
+constexpr uint8_t kThermModeAuto = 1u << 3;   // two setpoints (heat_cool)
+
 // Active equipment bitmask (multiple may be lit, e.g. defrost tempering).
 constexpr uint8_t kEquipNone   = 0;
 constexpr uint8_t kEquipGas    = 1u << 0;
@@ -212,6 +218,30 @@ struct DisplayState {
   char matterPairCode[16] = "";          // manual pairing digits
   char matterQrPayload[48] = "";         // raw "MT:..." onboarding payload
 
+  // Dashboard mode (#234): the panel sits on top of a thermostat that Home
+  // Assistant owns. `backed` is false on a CT-485 Controller and its Remotes,
+  // where nothing below is used. The thermostat owns the setpoint: the values
+  // in heatSetpointC/coolSetpointC are a mirror, shown as PENDING between a
+  // tap and the thermostat's confirmation. With `single`, the side that
+  // matches the mode carries the one target (see thermTargetSide()).
+  enum class ThermLink : uint8_t { kNone, kOk, kHaDown, kThermDown };
+  struct ThermostatView {
+    bool      backed    = false;
+    bool      single    = true;
+    bool      hasTarget = false;   // false: nothing to show (off, or no state yet)
+    bool      pending   = false;
+    ThermLink link      = ThermLink::kNone;
+    uint32_t  ageS      = 0xFFFFFFFFu;  // age of the thermostat's last report; max = unknown
+    uint8_t   modesMask = 0;            // kThermMode* bits the thermostat offers
+    float     minC      = 5.0f;
+    float     maxC      = 35.0f;
+    char      note[kAlarmTextLen] = {}; // "Thermostat did not take the change" ("" = none)
+    char      heatSource[16] = {};      // display texts chosen in Home Assistant
+    char      tariff[16]     = {};
+    bool      hasPrice  = false;
+    float     price     = 0.0f;
+  } therm;
+
   // Firmware Upgrade (System settings sheet). UI-isolated mirror of ota::State,
   // mapped from ota::status() in the main each tick. The System sheet button
   // reads this to show "Check for updates / Checking… / Up to date / Upgrade
@@ -303,6 +333,32 @@ inline CompressorHold evalCompressorHold(bool coolPendingIdle, bool heatPendingI
   return r;
 }
 
+// ---------- Dashboard mode helpers (#234) ----------
+// Which of the two setpoint fields carries a single target: cool in Cool,
+// heat otherwise. The Home screen's one target card adjusts this side.
+inline SetpointSide thermTargetSide(const DisplayState& s) {
+  return s.mode == UserMode::kCool ? SetpointSide::kCool : SetpointSide::kHeat;
+}
+inline float thermTargetC(const DisplayState& s) {
+  return thermTargetSide(s) == SetpointSide::kCool ? s.coolSetpointC : s.heatSetpointC;
+}
+// Can a tap change anything right now? Not when the link is down or the
+// thermostat has no target: the panel must not pretend.
+inline bool thermCanAdjust(const DisplayState& s) {
+  return s.therm.backed && s.therm.link == DisplayState::ThermLink::kOk && s.therm.hasTarget;
+}
+inline bool thermOffersMode(const DisplayState& s, UserMode m) {
+  switch (m) {
+    case UserMode::kOff:  return (s.therm.modesMask & kThermModeOff) != 0;
+    case UserMode::kHeat: return (s.therm.modesMask & kThermModeHeat) != 0;
+    case UserMode::kCool: return (s.therm.modesMask & kThermModeCool) != 0;
+    case UserMode::kAuto: return (s.therm.modesMask & kThermModeAuto) != 0;
+    default: return false;   // emergency heat is a CT-485 concept
+  }
+}
+// "just now", "3 min ago", "2 h ago"; "" when the age is unknown.
+void formatThermAge(uint32_t ageS, char* out, size_t n);
+
 // ---------- UiCommands: the interface screens call ----------
 class UiCommands {
  public:
@@ -362,6 +418,9 @@ class UiModel : public UiCommands {
   void setBusDiag(uint32_t lastRxS, uint32_t frames) { state_.busLastRxS = lastRxS; state_.busFrames = frames; }
   void setClock(const char* s) { strncpy(state_.clockStr, s, sizeof(state_.clockStr) - 1); state_.clockStr[sizeof(state_.clockStr) - 1] = 0; }
   void setDegradedMode(bool on);
+  // #234: replace the whole thermostat view; repaints setpoints/mode/health
+  // only when something changed.
+  void setThermostat(const DisplayState::ThermostatView& v);
   // Presence echo (issue #88/#90); rendered every tick, so no dirty bit needed.
   void setPresence(bool valid, bool present, bool anyReporting,
                    const char* roomName, uint32_t lastSeenAgeS,

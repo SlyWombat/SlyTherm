@@ -698,6 +698,113 @@ static void test_intent_observer_null_by_default_and_out_of_range_preset() {
   TEST_ASSERT_EQUAL_STRING("", cap.lastPreset);
 }
 
+// ---------- dashboard mode: a mirrored thermostat (#234) ----------
+
+static DisplayState::ThermostatView okTherm() {
+  DisplayState::ThermostatView t;
+  t.backed = true; t.single = true; t.hasTarget = true;
+  t.link = DisplayState::ThermLink::kOk;
+  t.modesMask = kThermModeOff | kThermModeHeat | kThermModeCool;
+  t.minC = 5.0f; t.maxC = 30.0f; t.ageS = 120;
+  return t;
+}
+
+static void test_thermostat_view_defaults_to_ct485_persona() {
+  UiModel m;
+  TEST_ASSERT_FALSE(m.state().therm.backed);
+  TEST_ASSERT_FALSE(thermCanAdjust(m.state()));
+}
+
+static void test_thermostat_view_dirty_only_on_change() {
+  UiModel m;
+  m.clearDirty();
+  m.setThermostat(okTherm());
+  TEST_ASSERT_TRUE(m.dirty() & kDirtySetpoints);
+  TEST_ASSERT_TRUE(m.dirty() & kDirtyMode);
+  TEST_ASSERT_TRUE(m.dirty() & kDirtyHealth);
+  TEST_ASSERT_TRUE(m.state().therm.backed);
+
+  m.clearDirty();
+  m.setThermostat(okTherm());                 // identical: no repaint
+  TEST_ASSERT_EQUAL_UINT16(0, m.dirty());
+  DisplayState::ThermostatView t = okTherm();
+  t.ageS = 150;                               // same minute: no repaint
+  m.setThermostat(t);
+  TEST_ASSERT_EQUAL_UINT16(0, m.dirty());
+  t.ageS = 185;                               // next minute: repaint
+  m.setThermostat(t);
+  TEST_ASSERT_TRUE(m.dirty() != 0);
+
+  m.clearDirty();
+  t.pending = true;
+  m.setThermostat(t);
+  TEST_ASSERT_TRUE(m.dirty() & kDirtySetpoints);
+  m.clearDirty();
+  strcpy(t.note, "Thermostat did not take the change");
+  m.setThermostat(t);
+  TEST_ASSERT_TRUE(m.dirty() != 0);
+  TEST_ASSERT_EQUAL_STRING("Thermostat did not take the change", m.state().therm.note);
+}
+
+static void test_single_target_follows_the_mode() {
+  UiModel m;
+  m.setThermostat(okTherm());
+  m.setSetpoints(20.0f, 21.5f);
+  m.setUserMode(UserMode::kHeat);
+  TEST_ASSERT_EQUAL(static_cast<int>(SetpointSide::kHeat), static_cast<int>(thermTargetSide(m.state())));
+  TEST_ASSERT_EQUAL_FLOAT(20.0f, thermTargetC(m.state()));
+  m.setUserMode(UserMode::kCool);
+  TEST_ASSERT_EQUAL(static_cast<int>(SetpointSide::kCool), static_cast<int>(thermTargetSide(m.state())));
+  TEST_ASSERT_EQUAL_FLOAT(21.5f, thermTargetC(m.state()));
+  m.setUserMode(UserMode::kOff);
+  TEST_ASSERT_EQUAL_FLOAT(20.0f, thermTargetC(m.state()));
+
+  // a tap on the one target card is an ordinary setpoint intent on that side
+  m.setUserMode(UserMode::kHeat);
+  UiIntent it;
+  while (m.popIntent(it)) {}
+  m.adjustSetpoint(thermTargetSide(m.state()), 0.5f);
+  TEST_ASSERT_TRUE(m.popIntent(it));
+  TEST_ASSERT_EQUAL(static_cast<int>(IntentType::kSetSetpoints), static_cast<int>(it.type));
+  TEST_ASSERT_EQUAL_FLOAT(20.5f, it.heatC);
+}
+
+static void test_therm_can_adjust_and_modes_offered() {
+  UiModel m;
+  DisplayState::ThermostatView t = okTherm();
+  m.setThermostat(t);
+  TEST_ASSERT_TRUE(thermCanAdjust(m.state()));
+  TEST_ASSERT_TRUE(thermOffersMode(m.state(), UserMode::kHeat));
+  TEST_ASSERT_TRUE(thermOffersMode(m.state(), UserMode::kOff));
+  TEST_ASSERT_FALSE(thermOffersMode(m.state(), UserMode::kAuto));
+  TEST_ASSERT_FALSE(thermOffersMode(m.state(), UserMode::kEmergencyHeat));
+
+  t.link = DisplayState::ThermLink::kHaDown;
+  m.setThermostat(t);
+  TEST_ASSERT_FALSE(thermCanAdjust(m.state()));
+  t.link = DisplayState::ThermLink::kThermDown;
+  m.setThermostat(t);
+  TEST_ASSERT_FALSE(thermCanAdjust(m.state()));
+  t = okTherm();
+  t.hasTarget = false;
+  m.setThermostat(t);
+  TEST_ASSERT_FALSE(thermCanAdjust(m.state()));
+}
+
+static void test_format_therm_age() {
+  char b[24];
+  formatThermAge(0, b, sizeof(b));          TEST_ASSERT_EQUAL_STRING("just now", b);
+  formatThermAge(59, b, sizeof(b));         TEST_ASSERT_EQUAL_STRING("just now", b);
+  formatThermAge(60, b, sizeof(b));         TEST_ASSERT_EQUAL_STRING("1 min ago", b);
+  formatThermAge(310, b, sizeof(b));        TEST_ASSERT_EQUAL_STRING("5 min ago", b);
+  formatThermAge(3599, b, sizeof(b));       TEST_ASSERT_EQUAL_STRING("59 min ago", b);
+  formatThermAge(7300, b, sizeof(b));       TEST_ASSERT_EQUAL_STRING("2 h ago", b);
+  formatThermAge(200000, b, sizeof(b));     TEST_ASSERT_EQUAL_STRING("2 days ago", b);
+  formatThermAge(0xFFFFFFFFu, b, sizeof(b)); TEST_ASSERT_EQUAL_STRING("", b);
+  char tiny[4];
+  formatThermAge(310, tiny, sizeof(tiny));  TEST_ASSERT_EQUAL_UINT(3, strlen(tiny));   // bounded
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_boot_state_is_safe_and_fully_dirty);
@@ -741,5 +848,10 @@ int main() {
   RUN_TEST(test_comp_hold_setter_survives_model_path);
   RUN_TEST(test_intent_observer_fires_post_lock_with_preset_name);
   RUN_TEST(test_intent_observer_null_by_default_and_out_of_range_preset);
+  RUN_TEST(test_thermostat_view_defaults_to_ct485_persona);
+  RUN_TEST(test_thermostat_view_dirty_only_on_change);
+  RUN_TEST(test_single_target_follows_the_mode);
+  RUN_TEST(test_therm_can_adjust_and_modes_offered);
+  RUN_TEST(test_format_therm_age);
   return UNITY_END();
 }

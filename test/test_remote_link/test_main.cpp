@@ -6,6 +6,7 @@
 #include <unity.h>
 
 #include <cstring>
+#include <string>
 
 #include "RemoteLink.h"
 
@@ -176,6 +177,104 @@ static void test_intent_preset_hold_clear_bytes() {
                            intentClearHoldJson(12).c_str());
 }
 
+// ---------- dashboard-mode extras (#234) ----------
+
+static const char* kBaseEcho =
+    "{\"heatC\":20.0,\"coolC\":21.5,\"mode\":\"heat\",\"emHeat\":false,"
+    "\"hold\":\"none\",\"holdRemainS\":0,\"activePreset\":\"none\","
+    "\"fusedTempC\":19.9,\"fusedTempValid\":true}";
+
+static void test_dash_extras_round_trip() {
+  DashExtras d;
+  d.single = true; d.hasTarget = true; d.pending = true;
+  d.link = ThermLink::kOk; d.thermAgeS = 310;
+  d.modesMask = kModeBitOff | kModeBitHeat | kModeBitCool;
+  d.minC = 5.0f; d.maxC = 30.0f;
+  d.note = "Thermostat did not take the change";
+  d.heatSource = "Gas"; d.tariff = "Mid-Peak";
+  d.hasPrice = true; d.price = 0.146f;
+  const std::string j = withDashExtras(kBaseEcho, d);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"heatC\":20.0,\"coolC\":21.5,\"mode\":\"heat\",\"emHeat\":false,"
+      "\"hold\":\"none\",\"holdRemainS\":0,\"activePreset\":\"none\","
+      "\"fusedTempC\":19.9,\"fusedTempValid\":true,"
+      "\"be\":\"ha\",\"single\":true,\"tgt\":true,\"pend\":true,\"link\":\"ok\","
+      "\"thermAgeS\":310,\"modes\":7,\"minC\":5.0,\"maxC\":30.0,"
+      "\"note\":\"Thermostat did not take the change\","
+      "\"heatSource\":\"Gas\",\"tariff\":\"Mid-Peak\",\"price\":0.146}",
+      j.c_str());
+
+  ControllerEcho e;
+  TEST_ASSERT_TRUE(parseRemoteStateJson(j.c_str(), e));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 20.0f, e.heatC);      // the old fields still read
+  TEST_ASSERT_TRUE(e.dash.present);
+  TEST_ASSERT_TRUE(e.dash.single);
+  TEST_ASSERT_TRUE(e.dash.hasTarget);
+  TEST_ASSERT_TRUE(e.dash.pending);
+  TEST_ASSERT_EQUAL(static_cast<int>(ThermLink::kOk), static_cast<int>(e.dash.link));
+  TEST_ASSERT_EQUAL_UINT32(310, e.dash.thermAgeS);
+  TEST_ASSERT_EQUAL_HEX8(7, e.dash.modesMask);
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 30.0f, e.dash.maxC);
+  TEST_ASSERT_EQUAL_STRING("Thermostat did not take the change", e.dash.note.c_str());
+  TEST_ASSERT_EQUAL_STRING("Gas", e.dash.heatSource.c_str());
+  TEST_ASSERT_EQUAL_STRING("Mid-Peak", e.dash.tariff.c_str());
+  TEST_ASSERT_TRUE(e.dash.hasPrice);
+  TEST_ASSERT_FLOAT_WITHIN(0.0005f, 0.146f, e.dash.price);
+}
+
+static void test_dash_extras_absent_from_a_ct485_controller() {
+  ControllerEcho e;
+  TEST_ASSERT_TRUE(parseRemoteStateJson(kBaseEcho, e));
+  TEST_ASSERT_FALSE(e.dash.present);
+  // the fields mean nothing without the marker
+  TEST_ASSERT_TRUE(parseRemoteStateJson(
+      "{\"heatC\":20.0,\"coolC\":21.5,\"mode\":\"heat\",\"emHeat\":false,"
+      "\"hold\":\"none\",\"holdRemainS\":0,\"activePreset\":\"none\","
+      "\"fusedTempC\":19.9,\"fusedTempValid\":true,\"pend\":true,\"link\":\"ok\"}", e));
+  TEST_ASSERT_FALSE(e.dash.present);
+  TEST_ASSERT_FALSE(e.dash.pending);
+}
+
+static void test_dash_extras_minimal_and_link_states() {
+  DashExtras d;                       // defaults: nothing known yet
+  std::string j = withDashExtras(kBaseEcho, d);
+  ControllerEcho e;
+  TEST_ASSERT_TRUE(parseRemoteStateJson(j.c_str(), e));
+  TEST_ASSERT_TRUE(e.dash.present);
+  TEST_ASSERT_FALSE(e.dash.hasTarget);
+  TEST_ASSERT_EQUAL(static_cast<int>(ThermLink::kNone), static_cast<int>(e.dash.link));
+  TEST_ASSERT_EQUAL_UINT32(kThermAgeUnknown, e.dash.thermAgeS);   // omitted on the wire
+  TEST_ASSERT_TRUE(j.find("thermAgeS") == std::string::npos);
+  TEST_ASSERT_TRUE(j.find("price") == std::string::npos);
+  TEST_ASSERT_FALSE(e.dash.hasPrice);
+  TEST_ASSERT_TRUE(e.dash.note.empty());
+
+  d.link = ThermLink::kHaDown;
+  TEST_ASSERT_TRUE(parseRemoteStateJson(withDashExtras(kBaseEcho, d).c_str(), e));
+  TEST_ASSERT_EQUAL(static_cast<int>(ThermLink::kHaDown), static_cast<int>(e.dash.link));
+  d.link = ThermLink::kThermDown;
+  TEST_ASSERT_TRUE(parseRemoteStateJson(withDashExtras(kBaseEcho, d).c_str(), e));
+  TEST_ASSERT_EQUAL(static_cast<int>(ThermLink::kThermDown), static_cast<int>(e.dash.link));
+}
+
+static void test_dash_extras_text_cannot_break_the_json() {
+  DashExtras d;
+  d.heatSource = "Gas \"backup\"";
+  d.tariff = "a\\b";
+  ControllerEcho e;
+  TEST_ASSERT_TRUE(parseRemoteStateJson(withDashExtras(kBaseEcho, d).c_str(), e));
+  TEST_ASSERT_EQUAL_STRING("Gas \"backup\"", e.dash.heatSource.c_str());
+  TEST_ASSERT_EQUAL_STRING("a\\b", e.dash.tariff.c_str());
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 21.5f, e.coolC);
+  // junk in a dashboard field rejects the echo whole, like every other field
+  TEST_ASSERT_FALSE(parseRemoteStateJson(
+      "{\"heatC\":20.0,\"coolC\":21.5,\"mode\":\"heat\",\"emHeat\":false,"
+      "\"hold\":\"none\",\"holdRemainS\":0,\"activePreset\":\"none\","
+      "\"fusedTempC\":19.9,\"fusedTempValid\":true,\"be\":\"ha\",\"pend\":\"maybe\"}", e));
+  // not an object: left alone
+  TEST_ASSERT_EQUAL_STRING("nope", withDashExtras("nope", d).c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_live_broker_fixture);
@@ -189,5 +288,9 @@ int main() {
   RUN_TEST(test_intent_setpoints_bytes);
   RUN_TEST(test_intent_mode_bytes);
   RUN_TEST(test_intent_preset_hold_clear_bytes);
+  RUN_TEST(test_dash_extras_round_trip);
+  RUN_TEST(test_dash_extras_absent_from_a_ct485_controller);
+  RUN_TEST(test_dash_extras_minimal_and_link_states);
+  RUN_TEST(test_dash_extras_text_cannot_break_the_json);
   return UNITY_END();
 }

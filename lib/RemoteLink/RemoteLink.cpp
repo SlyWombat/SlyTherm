@@ -6,6 +6,7 @@
 #include "RemoteLink.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -157,8 +158,98 @@ bool parseRemoteStateJson(const char* json, ControllerEcho& out) {
   v = findValue(json, "vacBanner");
   if (v != nullptr && !stringToken(v, e.vacBanner)) return false;
 
+  // #234 dashboard extras — only read behind the "be":"ha" marker.
+  v = findValue(json, "be");
+  if (v != nullptr && stringToken(v, s) && s == "ha") {
+    DashExtras& d = e.dash;
+    d.present = true;
+    v = findValue(json, "single");
+    if (v != nullptr && !boolToken(v, d.single)) return false;
+    v = findValue(json, "tgt");
+    if (v != nullptr && !boolToken(v, d.hasTarget)) return false;
+    v = findValue(json, "pend");
+    if (v != nullptr && !boolToken(v, d.pending)) return false;
+    v = findValue(json, "link");
+    if (v != nullptr) {
+      if (!stringToken(v, s)) return false;
+      if (s == "ok") d.link = ThermLink::kOk;
+      else if (s == "ha_down") d.link = ThermLink::kHaDown;
+      else if (s == "therm_down") d.link = ThermLink::kThermDown;
+      else d.link = ThermLink::kNone;
+    }
+    v = findValue(json, "thermAgeS");
+    if (v != nullptr && !uint32Token(v, d.thermAgeS)) return false;
+    v = findValue(json, "modes");
+    if (v != nullptr) {
+      uint32_t m = 0;
+      if (!uint32Token(v, m)) return false;
+      d.modesMask = static_cast<uint8_t>(m & 0x0Fu);
+    }
+    v = findValue(json, "minC");
+    if (v != nullptr && !numberToken(v, d.minC)) return false;
+    v = findValue(json, "maxC");
+    if (v != nullptr && !numberToken(v, d.maxC)) return false;
+    v = findValue(json, "note");
+    if (v != nullptr && !stringToken(v, d.note)) return false;
+    v = findValue(json, "heatSource");
+    if (v != nullptr && !stringToken(v, d.heatSource)) return false;
+    v = findValue(json, "tariff");
+    if (v != nullptr && !stringToken(v, d.tariff)) return false;
+    v = findValue(json, "price");
+    if (v != nullptr) {
+      if (!numberToken(v, d.price)) return false;
+      d.hasPrice = true;
+    }
+  }
+
   out = e;
   return true;
+}
+
+const char* toString(ThermLink l) {
+  switch (l) {
+    case ThermLink::kOk: return "ok";
+    case ThermLink::kHaDown: return "ha_down";
+    case ThermLink::kThermDown: return "therm_down";
+    default: return "none";
+  }
+}
+
+namespace {
+void appendQuoted(std::string& j, const std::string& s) {
+  j.push_back('"');
+  for (char c : s) {
+    if (c == '"' || c == '\\') j.push_back('\\');
+    if (static_cast<unsigned char>(c) >= 0x20) j.push_back(c);
+  }
+  j.push_back('"');
+}
+void appendNum(std::string& j, const char* fmt, double v) {
+  char b[24];
+  snprintf(b, sizeof(b), fmt, v);
+  j += b;
+}
+}  // namespace
+
+std::string withDashExtras(const std::string& echoJson, const DashExtras& d) {
+  const size_t close = echoJson.rfind('}');
+  if (close == std::string::npos) return echoJson;   // not an object: leave it alone
+  std::string j = echoJson.substr(0, close);
+  j += ",\"be\":\"ha\"";
+  j += d.single ? ",\"single\":true" : ",\"single\":false";
+  j += d.hasTarget ? ",\"tgt\":true" : ",\"tgt\":false";
+  j += d.pending ? ",\"pend\":true" : ",\"pend\":false";
+  j += std::string(",\"link\":\"") + toString(d.link) + "\"";
+  if (d.thermAgeS != kThermAgeUnknown) j += ",\"thermAgeS\":" + std::to_string(d.thermAgeS);
+  j += ",\"modes\":" + std::to_string(static_cast<unsigned>(d.modesMask & 0x0Fu));
+  j += ",\"minC\":"; appendNum(j, "%.1f", d.minC);
+  j += ",\"maxC\":"; appendNum(j, "%.1f", d.maxC);
+  if (!d.note.empty()) { j += ",\"note\":"; appendQuoted(j, d.note); }
+  if (!d.heatSource.empty()) { j += ",\"heatSource\":"; appendQuoted(j, d.heatSource); }
+  if (!d.tariff.empty()) { j += ",\"tariff\":"; appendQuoted(j, d.tariff); }
+  if (d.hasPrice) { j += ",\"price\":"; appendNum(j, "%.3f", d.price); }
+  j += "}";
+  return j;
 }
 
 bool parseFusionJson(const char* json, FusionView& out) {

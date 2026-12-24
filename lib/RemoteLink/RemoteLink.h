@@ -44,6 +44,49 @@ enum class Hold : uint8_t { kNone, kUntilNextPreset, kTwoHours, kFourHours, kInd
 
 constexpr size_t kPresetNameMaxLen = 15;  // matches HaMqtt/UiModel kUiPresetNameLen-1
 
+// ---- Dashboard mode extras on slytherm/remote/state (#234) ----
+// In dashboard mode the Controller is a hub in front of a thermostat that
+// Home Assistant owns, and its echo says so with these OPTIONAL fields:
+//   "be":"ha"            the marker: everything below only counts with it
+//   "single":true        one target (the heatC/coolC side that matches the
+//                        mode carries it), not a heat and cool pair
+//   "tgt":true           the thermostat has a target to show at all
+//   "pend":true          a tap is waiting for the thermostat to confirm
+//   "link":"ok"          ok | ha_down | therm_down | none
+//   "thermAgeS":310      age of the thermostat's last report (omitted = unknown)
+//   "modes":7            bit mask of the modes it offers (kModeBit* below)
+//   "minC":5.0,"maxC":30.0
+//   "note":"..."         a message to show (a change that did not take)
+//   "heatSource":"Gas","tariff":"Mid-Peak","price":0.146   display values
+enum class ThermLink : uint8_t { kNone, kOk, kHaDown, kThermDown };
+constexpr uint8_t kModeBitOff      = 1u << 0;
+constexpr uint8_t kModeBitHeat     = 1u << 1;
+constexpr uint8_t kModeBitCool     = 1u << 2;
+constexpr uint8_t kModeBitHeatCool = 1u << 3;
+constexpr uint32_t kThermAgeUnknown = 0xFFFFFFFFu;
+
+struct DashExtras {
+  bool      present = false;   // "be":"ha" was there
+  bool      single = true;
+  bool      hasTarget = false;
+  bool      pending = false;
+  ThermLink link = ThermLink::kNone;
+  uint32_t  thermAgeS = kThermAgeUnknown;
+  uint8_t   modesMask = 0;
+  float     minC = 5.0f;
+  float     maxC = 35.0f;
+  std::string note;
+  std::string heatSource;
+  std::string tariff;
+  bool      hasPrice = false;
+  float     price = 0.0f;
+};
+const char* toString(ThermLink l);
+
+// Hub side: add the extras to an echo built the usual way (the result is the
+// same object with more keys, so older Remotes read it unchanged).
+std::string withDashExtras(const std::string& echoJson, const DashExtras& d);
+
 // ---- DOWN: slytherm/remote/state ----
 struct ControllerEcho {
   float heatC = 0.0f;
@@ -62,6 +105,7 @@ struct ControllerEcho {
   std::string alarm1, alarm2;       // first raw texts (render via friendlyAlarm)
   bool vacationActive = false;
   std::string vacBanner;
+  DashExtras dash;                  // #234: dash.present only from a dashboard hub
 };
 
 // Strict whole-object parse for the ORIGINAL fields (any missing/malformed

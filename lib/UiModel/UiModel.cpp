@@ -1,6 +1,7 @@
 #include "UiModel.h"
 
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 namespace dettson {
@@ -70,6 +71,32 @@ void UiModel::setSetpoints(float heatC, float coolC) {
   state_.heatSetpointC = heatC;
   state_.coolSetpointC = coolC;
   setDirty(kDirtySetpoints);
+}
+
+void UiModel::setThermostat(const DisplayState::ThermostatView& v) {
+  DisplayState::ThermostatView& t = state_.therm;
+  const bool same =
+      t.backed == v.backed && t.single == v.single && t.hasTarget == v.hasTarget &&
+      t.pending == v.pending && t.link == v.link && t.modesMask == v.modesMask &&
+      feq(t.minC, v.minC) && feq(t.maxC, v.maxC) && t.hasPrice == v.hasPrice &&
+      feq(t.price, v.price) && t.ageS / 60u == v.ageS / 60u &&   // shown in minutes
+      strncmp(t.note, v.note, sizeof(t.note)) == 0 &&
+      strncmp(t.heatSource, v.heatSource, sizeof(t.heatSource)) == 0 &&
+      strncmp(t.tariff, v.tariff, sizeof(t.tariff)) == 0;
+  t = v;
+  t.note[sizeof(t.note) - 1] = 0;
+  t.heatSource[sizeof(t.heatSource) - 1] = 0;
+  t.tariff[sizeof(t.tariff) - 1] = 0;
+  if (!same) setDirty(kDirtySetpoints | kDirtyMode | kDirtyHealth);
+}
+
+void formatThermAge(uint32_t ageS, char* out, size_t n) {
+  if (out == nullptr || n == 0) return;
+  if (ageS == 0xFFFFFFFFu) { out[0] = 0; return; }
+  if (ageS < 60u) snprintf(out, n, "just now");
+  else if (ageS < 3600u) snprintf(out, n, "%lu min ago", static_cast<unsigned long>(ageS / 60u));
+  else if (ageS < 172800u) snprintf(out, n, "%lu h ago", static_cast<unsigned long>(ageS / 3600u));
+  else snprintf(out, n, "%lu days ago", static_cast<unsigned long>(ageS / 86400u));
 }
 
 void UiModel::setUserMode(UserMode mode) {
