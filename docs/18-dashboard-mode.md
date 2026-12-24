@@ -56,6 +56,8 @@ the house already uses.
    number white again.
 5. If that has not happened after 90 s, every panel goes back to the
    thermostat's real target and shows "Thermostat did not take the change".
+   On the reference house's cloud-polled thermostat the confirmation took
+   about 5 s (measured 2026-12-24), so 90 s leaves a wide margin.
 
 While Home Assistant is silent (no bridge message for 150 s) or the thermostat
 is unavailable, the + and − buttons are dimmed and taps are refused. The room
@@ -72,7 +74,16 @@ temperatures keep working.
   than a degree above. A room with no current reading says so and for how
   long. The title line gives the spread and the coldest and warmest room. The
   switch on each row still chooses whether that room counts toward the house
-  temperature. The colours inform; nothing is controlled from them.
+  temperature. The colours inform; nothing is controlled from them. The
+  board's own sensor is listed as "This panel": it is a backup, used only
+  when no room is reporting.
+- **System**: what the thermostat reports, and a 12-hour graph of the house
+  temperature, the target and the outside temperature. The house and the
+  target share the left scale; the outside temperature has its own scale on
+  the right, so a cold day does not flatten the house line. The numbers
+  beside the graph are each scale's top and bottom. The graph is filled by
+  the SlyLog graph publisher (`slylog/graph_publisher.py`) when there is
+  one, and from the panel's own five-minute samples when there is not.
 - **Hidden**: Presets, holds, vacation, Fan, Smart setpoints, emergency heat
   and the RS-485 tools. They belong to a furnace controller. The mode sheet
   offers only the modes the thermostat lists.
@@ -152,7 +163,7 @@ the panels.
 
 ## Checks
 
-- `pio test -e native -f test_dashboard_hub -f test_thermostat_mirror -f test_rooms_view`
+- `pio test -e native -f test_dashboard_hub -f test_thermostat_mirror -f test_rooms_view -f test_trend_scale`
 - `tools/ha_bridge_e2e.sh` runs the blueprint in a throwaway Home Assistant
   with a test thermostat and checks ten behaviours, including the clamps.
 
@@ -161,4 +172,3 @@ the panels.
 - Acting on a cold or warm room (phase 4: warn first, then control, starting
   in shadow).
 - Fahrenheit.
-- Measuring the 90 s confirmation budget on a real cloud-polled thermostat.

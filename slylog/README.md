@@ -15,8 +15,11 @@ The fragments here use `SLYLOG_BUILD_DIR` the same way.
 Publishes the retained `slytherm/graph/system` series the device renders on its
 System tab. A **separate process** from the collector (which by design never
 publishes): it downsamples the last 12 h from TimescaleDB into 144 five-minute
-buckets and posts three int-deci-degree arrays — `oat` (outside), `set` (active
-setpoint), `room` (fused/averaged room temp) — every 5 min.
+buckets and posts three int-deci-degree arrays — `oat` (outside), `set` (the
+target in play), `room` (house temperature) — every 5 min. `set` and `room`
+come from `hvac_state`, which a CT-485 Controller and a dashboard-mode hub both
+fill, so the graph works in either mode. A bucket with no data is sent as 32767,
+which the panels leave as a gap.
 
 **Deploy** (on kdocker2):
 1. `cp graph_publisher.py /data/stacks/slylog/collector/slylog_collector/`
@@ -26,7 +29,7 @@ setpoint), `room` (fused/averaged room temp) — every 5 min.
 3. `cd /data/stacks/slylog && docker compose up -d --build graph-publisher`
 
 Firmware side (this repo): `slytherm/graph/system` is subscribed on the
-Controller and Remotes; parsed by `ui_main.cpp::ingestGraphSeries` (MQTT task),
+Controller, the dashboard hub and Remotes; parsed by `ui_main.cpp::ingestGraphSeries` (MQTT task),
 applied to the LVGL chart by `applyGraphIfDirty` (UI task). The `onMqttMessage`
 copy buffers are sized to hold the ~1.8 KiB payload (a smaller buffer silently
 drops it).

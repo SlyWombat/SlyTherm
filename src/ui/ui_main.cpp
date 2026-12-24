@@ -9,6 +9,7 @@
 
 #include "ui_shared.h"
 #include "RoomsView.h"   // #235: the Rooms screen's numbers (pure, host-tested)
+#include "TrendScale.h"  // the trend graph's two scales (pure, host-tested)
 #include "mqtt_cfg.h"
 #include "wifi_prov.h"   // Settings reorg: Networking card summary (ssid/ip/rssi)
 #ifdef SLYTHERM_CAM
@@ -51,6 +52,7 @@ lv_obj_t *wCamDot=nullptr;   // #150: red top-bar dot while a camera client is b
 // System 12 h trend graph (#76): ~5-min RAM ring, 144 pts (temps x10 as lv_coord_t).
 constexpr int kGraphPts=144;
 lv_obj_t *gSysChart=nullptr,*wSysGraphLbl=nullptr;
+lv_obj_t *wSysScale[4]={nullptr,nullptr,nullptr,nullptr};   // left top/bottom (house, target), right top/bottom (outside)
 lv_chart_series_t *gSerActual=nullptr,*gSerHeat=nullptr,*gSerCool=nullptr;
 lv_coord_t gRingA[kGraphPts],gRingH[kGraphPts],gRingC[kGraphPts];  // #156: room(avg) / setpoint / outside
 // #156: central trend series from the SlyLog graph-publisher. The MQTT task
@@ -70,6 +72,10 @@ lv_obj_t *wRoomsTitle=nullptr,*wRoomsSum=nullptr;    // Rooms: tab title + the s
 lv_obj_t *gNavBtns[6]={},*gCatCards[6]={};           // nav tiles + Settings cards, re-laid out when Presets / Fan are hidden
 lv_obj_t *wSmartLbl=nullptr,*wSmartHint=nullptr;     // System Mode sheet: the Smart setpoints row's texts
 bool gDash=false;                                    // persona last applied (applyPersona)
+// The trend graph's legend: a dashboard panel shows the house and the thermostat's target.
+static void graphLegend(bool dash){ if(!wSysGraphLbl) return;
+  setTxt(wSysGraphLbl, dash ? "#EAF0F4 House#   #F0A030 Target#   #38C0E8 Outside#"
+                            : "#EAF0F4 Room#   #F0A030 Setpoint#   #38C0E8 Outside#"); }
 uint32_t gTabPrev=0;                                 // last tab shown, for the swipe that passes over Presets (dashTick)
 // ---- event handlers (touch runs on the UI task; take the mutex around model) ----
 int gHoldReps=0;
@@ -216,21 +222,28 @@ void buildSensors(lv_obj_t*tab){ lv_obj_clear_flag(tab,LV_OBJ_FLAG_SCROLLABLE); 
     gSensorRows[i]={r,nm,tp,pr,b,bl}; gRowName[i][0]=0; lv_obj_add_flag(r,LV_OBJ_FLAG_HIDDEN); } }
 void buildSystem(lv_obj_t*tab){ header(tab,"System");
   wSysBody=lv_label_create(tab); lv_obj_set_style_text_color(wSysBody,lv_color_hex(COL_MUTED),0); lv_obj_align(wSysBody,LV_ALIGN_TOP_LEFT,4,48); lv_label_set_text(wSysBody,"");
-  // 12 h trend graph (#76): actual (fused) vs heat/cool setpoints, right ~1/3.
+  // 12 h trend graph (#76): house and target on the left scale, outside on its
+  // own scale to the right (lib/TrendScale), so a cold day does not flatten the
+  // house line. The numbers beside the box are each scale's top and bottom.
   for(int i=0;i<kGraphPts;i++){ gRingA[i]=LV_CHART_POINT_NONE; gRingH[i]=LV_CHART_POINT_NONE; gRingC[i]=LV_CHART_POINT_NONE; }
-  lv_obj_t*gt=lv_label_create(tab); lv_label_set_text(gt,"Last 12 h"); eyebrow(gt); lv_obj_set_style_text_color(gt,lv_color_hex(COL_TEXT3),0); lv_obj_align(gt,LV_ALIGN_TOP_RIGHT,-8,24);
+  lv_obj_t*gt=lv_label_create(tab); lv_label_set_text(gt,"Last 12 h"); eyebrow(gt); lv_obj_set_style_text_color(gt,lv_color_hex(COL_TEXT3),0); lv_obj_align(gt,LV_ALIGN_TOP_RIGHT,-44,24);
   // #84: chart box top == wSysBody's first line ("Now running:", y=48); caption sits above it.
-  gSysChart=lv_chart_create(tab); lv_obj_set_size(gSysChart,316,270); lv_obj_align(gSysChart,LV_ALIGN_TOP_RIGHT,-6,48);
+  gSysChart=lv_chart_create(tab); lv_obj_set_size(gSysChart,262,270); lv_obj_align(gSysChart,LV_ALIGN_TOP_RIGHT,-44,48);
   lv_obj_set_style_bg_color(gSysChart,lv_color_hex(COL_CARD),0); lv_obj_set_style_border_width(gSysChart,0,0); lv_obj_set_style_radius(gSysChart,10,0);
   lv_obj_set_style_pad_all(gSysChart,6,0); lv_obj_set_style_line_color(gSysChart,lv_color_hex(COL_BORDER),LV_PART_MAIN);
   lv_obj_set_style_width(gSysChart,0,LV_PART_INDICATOR); lv_obj_set_style_height(gSysChart,0,LV_PART_INDICATOR);  // no point markers, just lines
   lv_chart_set_type(gSysChart,LV_CHART_TYPE_LINE); lv_chart_set_point_count(gSysChart,kGraphPts);
   lv_chart_set_div_line_count(gSysChart,4,0); lv_chart_set_range(gSysChart,LV_CHART_AXIS_PRIMARY_Y,150,300);  // 15.0..30.0 until data arrives
+  lv_chart_set_range(gSysChart,LV_CHART_AXIS_SECONDARY_Y,-200,300);
   gSerActual=lv_chart_add_series(gSysChart,lv_color_hex(COL_INK),LV_CHART_AXIS_PRIMARY_Y);
   gSerHeat=lv_chart_add_series(gSysChart,lv_color_hex(COL_EMBER),LV_CHART_AXIS_PRIMARY_Y);
-  gSerCool=lv_chart_add_series(gSysChart,lv_color_hex(COL_CRYO),LV_CHART_AXIS_PRIMARY_Y);
+  gSerCool=lv_chart_add_series(gSysChart,lv_color_hex(COL_CRYO),LV_CHART_AXIS_SECONDARY_Y);
   lv_chart_set_ext_y_array(gSysChart,gSerActual,gRingA); lv_chart_set_ext_y_array(gSysChart,gSerHeat,gRingH); lv_chart_set_ext_y_array(gSysChart,gSerCool,gRingC);
-  wSysGraphLbl=lv_label_create(tab); lv_label_set_recolor(wSysGraphLbl,true); lv_obj_set_style_text_font(wSysGraphLbl,&lv_font_montserrat_16,0); lv_obj_set_style_text_color(wSysGraphLbl,lv_color_hex(COL_MUTED),0); lv_obj_align(wSysGraphLbl,LV_ALIGN_TOP_RIGHT,-8,322); lv_label_set_text(wSysGraphLbl,""); }
+  wSysGraphLbl=lv_label_create(tab); lv_label_set_recolor(wSysGraphLbl,true); lv_obj_set_style_text_font(wSysGraphLbl,&lv_font_montserrat_16,0); lv_obj_set_style_text_color(wSysGraphLbl,lv_color_hex(COL_MUTED),0); lv_obj_align(wSysGraphLbl,LV_ALIGN_TOP_RIGHT,-44,322); lv_label_set_text(wSysGraphLbl,"");
+  for(int k=0;k<4;k++){ const bool left=k<2; lv_obj_t*l=lv_label_create(tab); lv_obj_set_style_text_font(l,&lv_font_montserrat_16,0);
+    lv_obj_set_style_text_color(l,lv_color_hex(left?COL_MUTED:COL_CRYO),0); lv_obj_set_width(l,40);
+    lv_obj_set_style_text_align(l,left?LV_TEXT_ALIGN_RIGHT:LV_TEXT_ALIGN_LEFT,0); lv_label_set_text(l,"");
+    lv_obj_align(l,LV_ALIGN_TOP_RIGHT,left?-310:0,(k%2)?302:45); wSysScale[k]=l; } }
 void buildDiag(lv_obj_t*tab){ header(tab,"Diagnostics");
   wDiagBody=lv_label_create(tab); lv_obj_set_style_text_color(wDiagBody,lv_color_hex(COL_MUTED),0); lv_obj_align(wDiagBody,LV_ALIGN_TOP_LEFT,4,48); lv_label_set_text(wDiagBody,"");
   // #101: built unconditionally, render-gated on DisplayState.hasBus so the
@@ -496,6 +509,7 @@ static void applyPersona(bool dash){
   if(gNavBtns[2]){ lv_obj_t*l=lv_obj_get_child(gNavBtns[2],0); if(l) lv_label_set_text_fmt(l,"%s  %s",LV_SYMBOL_GPS,dash?"Rooms":"Sensors"); }
   if(wRoomsTitle) lv_label_set_text(wRoomsTitle,dash?"Rooms":"Room sensors");
   showIf(wRoomsSum,dash);
+  graphLegend(dash);
   // Settings: the Fan card drives a blower this panel does not run.
   int slot=0; for(int i=0;i<6;i++){ lv_obj_t*c=gCatCards[i]; if(!c) continue;
     if(dash&&i==2){ lv_obj_add_flag(c,LV_OBJ_FLAG_HIDDEN); continue; }
@@ -672,12 +686,13 @@ void renderMain(const DisplayState& s){ char b[128];
   for(int i=0;i<7;i++){ SensorRowUi&ro=gSensorRows[i]; if(!ro.row) continue;
     if(i<(int)s.sensorCount){ const SensorRow&r=s.sensors[i];
       strlcpy(gRowName[i],r.name,sizeof(gRowName[i]));
-      setTxt(ro.name, r.name);
+      setTxt(ro.name, (s.therm.backed&&r.emergency)?"This panel":r.name);   // #235: the board's own sensor, in plain words
       if(!dashRoomRow(ro.temp,ro.pres,r,s)){   // #235: Rooms rows in dashboard mode; below is the CT-485 panel's row, unchanged
       char tb[16]; snprintf(tb,sizeof(tb),"%.1f\xC2\xB0",(double)r.tempC); setTxt(ro.temp,tb);
       // #89 single status word: stale > Following (drives demand) > In use (occupied) > Away[ Nh]
       char st[24];
-      if(r.emergency) strcpy(st, r.emergencyActive?"Active":"Standby");   // #163 controller-attached
+      if(r.emergency) strcpy(st, s.therm.backed ? (r.emergencyActive?"Backup, in use":"Backup, not used")
+                                                : (r.emergencyActive?"Active":"Standby"));   // #163 controller-attached
       else if(!r.healthy) strcpy(st,"stale");
       else if(r.dominant) strcpy(st,"Following");
       else if(r.occupied) strcpy(st,"In use");
@@ -693,7 +708,7 @@ void renderMain(const DisplayState& s){ char b[128];
       // sensorToggleEvt never runs); avoid LV_STATE_DISABLED so the theme doesn't
       // dim our explicit green.
       if(r.emergency){
-        setTxt(ro.btnlbl,"EMERG"); lv_obj_clear_flag(ro.btn,LV_OBJ_FLAG_CLICKABLE);
+        setTxt(ro.btnlbl,s.therm.backed?"Backup":"EMERG"); lv_obj_clear_flag(ro.btn,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_bg_color(ro.btn,lv_color_hex(r.emergencyActive?COL_OK:COL_RAISED),0);
       } else {
         lv_obj_add_flag(ro.btn,LV_OBJ_FLAG_CLICKABLE);
@@ -762,27 +777,41 @@ void renderMain(const DisplayState& s){ char b[128];
   renderDash(s);   // #234/#235: last, so it owns what it shows
   }
 
-// #76: push one 12 h-graph sample (~5 min cadence). Rings shift left so the
-// newest point is always last (no visual wrap); Y auto-ranges around the data.
+// Both scales, the numbers beside them and the legend, from whatever the rings
+// hold. Used by the central feed and by the local fallback alike.
+static void graphRefresh(bool dash){ if(!gSysChart) return;
+  const trend_scale::Range in=trend_scale::axisRange<lv_coord_t>(gRingA,gRingH,kGraphPts,(lv_coord_t)LV_CHART_POINT_NONE,20);
+  const trend_scale::Range out=trend_scale::axisRange<lv_coord_t>(gRingC,nullptr,kGraphPts,(lv_coord_t)LV_CHART_POINT_NONE,40);
+  if(in.valid) lv_chart_set_range(gSysChart,LV_CHART_AXIS_PRIMARY_Y,(lv_coord_t)in.lo,(lv_coord_t)in.hi);
+  if(out.valid) lv_chart_set_range(gSysChart,LV_CHART_AXIS_SECONDARY_Y,(lv_coord_t)out.lo,(lv_coord_t)out.hi);
+  lv_chart_refresh(gSysChart);
+  const bool ok[4]={in.valid,in.valid,out.valid,out.valid}; const int v[4]={in.hi,in.lo,out.hi,out.lo};
+  for(int k=0;k<4;k++){ if(!wSysScale[k]) continue; char b[12]; if(ok[k]) snprintf(b,sizeof(b),"%d\xC2\xB0",v[k]/10); else b[0]=0; setTxt(wSysScale[k],b); }
+  graphLegend(dash); }
+
+// #76: push one 12 h-graph sample (~5 min cadence), for a panel with no central
+// feed. Rings shift left so the newest point is always last (no visual wrap).
+// The same three lines as the feed: house, the target in play, outside.
 void sysGraphSample(const DisplayState& s){ if(!gSysChart) return;
   lv_coord_t* rs[3]={gRingA,gRingH,gRingC};
   for(int k=0;k<3;k++) memmove(rs[k],rs[k]+1,sizeof(lv_coord_t)*(kGraphPts-1));
-  gRingA[kGraphPts-1]= s.fusedTempValid ? (lv_coord_t)lroundf(s.fusedTempC*10.0f) : LV_CHART_POINT_NONE;
-  const bool sh=s.mode==UserMode::kHeat||s.mode==UserMode::kAuto, sc=s.mode==UserMode::kCool||s.mode==UserMode::kAuto;
-  gRingH[kGraphPts-1]= sh ? (lv_coord_t)lroundf(s.heatSetpointC*10.0f) : LV_CHART_POINT_NONE;
-  gRingC[kGraphPts-1]= sc ? (lv_coord_t)lroundf(s.coolSetpointC*10.0f) : LV_CHART_POINT_NONE;
-  lv_coord_t lo=32767,hi=-32768;
-  for(int k=0;k<3;k++) for(int i=0;i<kGraphPts;i++){ lv_coord_t v=rs[k][i]; if(v==LV_CHART_POINT_NONE) continue; if(v<lo)lo=v; if(v>hi)hi=v; }
-  if(hi>=lo){ lo-=20; hi+=20; if(hi-lo<40){ lv_coord_t mid=(lv_coord_t)((lo+hi)/2); lo=(lv_coord_t)(mid-40); hi=(lv_coord_t)(mid+40); }  // >=2 deg padding, >=4 deg span
-    lv_chart_set_range(gSysChart,LV_CHART_AXIS_PRIMARY_Y,lo,hi); }
-  lv_chart_refresh(gSysChart);
-  if(wSysGraphLbl){ char g[64];
-    if(s.fusedTempValid) snprintf(g,sizeof(g),"now %.1f\xC2\xB0   set %.0f-%.0f\xC2\xB0",(double)s.fusedTempC,(double)s.heatSetpointC,(double)s.coolSetpointC);
-    else snprintf(g,sizeof(g),"set %.0f-%.0f\xC2\xB0",(double)s.heatSetpointC,(double)s.coolSetpointC);
-    setTxt(wSysGraphLbl,g); } }
+  float tgt=0.0f; bool has=false;
+  if(s.therm.backed) has=dashTarget(s,&tgt);
+  else switch(s.mode){
+    case UserMode::kHeat: case UserMode::kEmergencyHeat: tgt=s.heatSetpointC; has=true; break;
+    case UserMode::kCool: tgt=s.coolSetpointC; has=true; break;
+    case UserMode::kAuto: tgt=rooms_view::pickTarget(s.heatSetpointC,s.coolSetpointC,s.fusedTempC,s.fusedTempValid); has=true; break;
+    default: break; }
+  gRingA[kGraphPts-1]= s.fusedTempValid ? (lv_coord_t)lroundf(s.fusedTempC*10.0f) : (lv_coord_t)LV_CHART_POINT_NONE;
+  gRingH[kGraphPts-1]= has ? (lv_coord_t)lroundf(tgt*10.0f) : (lv_coord_t)LV_CHART_POINT_NONE;
+  gRingC[kGraphPts-1]= s.outdoorValid ? (lv_coord_t)lroundf(s.outdoorTempC*10.0f) : (lv_coord_t)LV_CHART_POINT_NONE;
+  graphRefresh(s.therm.backed); }
 
 // #156: parse a "<key>":[d0,d1,...] int-deci-degree array into out[kGraphPts];
-// short/missing -> LV_CHART_POINT_NONE (the publisher emits -32768 == NONE).
+// short/missing -> LV_CHART_POINT_NONE. The publisher marks a gap with 32767;
+// before 2026-12-24 it sent -32768, which is NOT the chart's "no point" value.
+// Anything that cannot be a temperature is mapped here, or a gap would be
+// drawn as one and wreck the scale.
 static void parseDeciArray(const char* json,const char* key,lv_coord_t* out){
   for(int i=0;i<kGraphPts;i++) out[i]=LV_CHART_POINT_NONE;
   const char* p=strstr(json,key); if(!p) return; p=strchr(p,'['); if(!p) return; p++;
@@ -792,7 +821,7 @@ static void parseDeciArray(const char* json,const char* key,lv_coord_t* out){
     if(*p==']'||!*p) break;
     char* end; long v=strtol(p,&end,10);
     if(end==p) break;                 // no digits consumed -> malformed, stop
-    out[i++]=(lv_coord_t)v; p=end;
+    out[i++]= trend_scale::plausible(v) ? (lv_coord_t)v : (lv_coord_t)LV_CHART_POINT_NONE; p=end;
   }
 }
 // MQTT-task side: parse the retained series into gGraphIn + flag dirty. No LVGL.
@@ -811,13 +840,8 @@ void applyGraphIfDirty(){
   memcpy(gRingA,gGraphIn[0],sizeof(gRingA));   // room (COL_INK / white)
   memcpy(gRingH,gGraphIn[1],sizeof(gRingH));   // setpoint (COL_EMBER / amber)
   memcpy(gRingC,gGraphIn[2],sizeof(gRingC));   // outside (COL_CRYO / cyan)
-  lv_coord_t lo=32767,hi=-32768; lv_coord_t* rs[3]={gRingA,gRingH,gRingC};
-  for(int k=0;k<3;k++) for(int i=0;i<kGraphPts;i++){ lv_coord_t v=rs[k][i]; if(v==LV_CHART_POINT_NONE) continue; if(v<lo)lo=v; if(v>hi)hi=v; }
-  if(hi>=lo){ lo-=20; hi+=20; if(hi-lo<40){ lv_coord_t mid=(lv_coord_t)((lo+hi)/2); lo=(lv_coord_t)(mid-40); hi=(lv_coord_t)(mid+40); }
-    lv_chart_set_range(gSysChart,LV_CHART_AXIS_PRIMARY_Y,lo,hi); }
-  lv_chart_refresh(gSysChart);
   gGraphCentral=true;
-  if(wSysGraphLbl) lv_label_set_text(wSysGraphLbl,"#EAF0F4 Room#   #F0A030 Setpoint#   #38C0E8 Outside#");  // colored legend matching the 3 lines
+  graphRefresh(gDash);
 }
 
 }  // namespace slytherm_ui
