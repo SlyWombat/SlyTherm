@@ -592,6 +592,8 @@ static void test_quiet_house_publishes_little_and_heartbeats() {
   ob.drain(h);
   TEST_ASSERT_EQUAL_INT(1, ob.count["slytherm/remote/state"]);
   TEST_ASSERT_EQUAL_INT(1, ob.count["slytherm/state/sensor/bedroom/age"]);
+  TEST_ASSERT_EQUAL_INT(1, ob.count["slytherm/availability"]);   // a late last-will cannot stick
+  TEST_ASSERT_EQUAL_STRING("online", ob.get("slytherm/availability").c_str());
   TEST_ASSERT_EQUAL_STRING("ON", ob.get("slytherm/state/sensor/bedroom/participating").c_str());
 }
 

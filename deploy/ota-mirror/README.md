@@ -111,8 +111,14 @@ Sign exactly as `tools/release.py` does:
 
 ```sh
 sha256sum X.app.bin ; stat -c %s X.app.bin
-openssl dgst -sha256 -sign ~/.slytherm/ota_signing_key.pem X.app.bin | base64 -w0   # → "sig"
+openssl dgst -sha256 -sign <your OTA signing key> X.app.bin | base64 -w0   # → "sig"
 ```
+
+The same key signs every image the fleet will accept, so keep it where only
+root can read it. A small root-owned wrapper that takes an app image, signs
+it, checks the signature against the public key in `src/ota_certs.h` and
+prints only the base64 signature lets builds be signed without anyone reading
+the key.
 
 Overlays survive every sync, so a device on a diagnostic build keeps a
 reachable OTA target without stopping the mirror (this is what the 2026-08-24

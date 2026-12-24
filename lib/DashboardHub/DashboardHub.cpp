@@ -598,7 +598,13 @@ void Hub::tick(Clock now) {
     lastEcho_.clear();
   }
   const bool beat = now.s - lastHeartbeatS_ >= cfg_.heartbeatS;
-  if (beat) lastHeartbeatS_ = now.s;
+  if (beat) {
+    lastHeartbeatS_ = now.s;
+    // Said again on every heartbeat: a last-will from an older session of this
+    // board can land after our "online" and would otherwise stick (seen on the
+    // wall 2026-12-24; the CT-485 Controller learned the same in #190).
+    pub(hm::topic::kAvailability, "online", true);
+  }
   publishState(now, beat);
 }
 

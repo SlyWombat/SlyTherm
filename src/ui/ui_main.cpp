@@ -707,8 +707,9 @@ void renderMain(const DisplayState& s){ char b[128];
       const char* lk; switch(s.therm.link){ case DisplayState::ThermLink::kOk: lk="connected"; break; case DisplayState::ThermLink::kHaDown: lk="Home Assistant not responding"; break;
         case DisplayState::ThermLink::kThermDown: lk="unavailable"; break; default: lk="not seen yet"; }
       char ag[24]; formatThermAge(s.therm.ageS,ag,sizeof(ag));
+      int rooms=0; for(uint8_t i=0;i<s.sensorCount;i++) if(!s.sensors[i].emergency) rooms++;   // the board's own fallback sensor is not a room
       snprintf(sb,sizeof(sb),"Now running:   %s\nHouse:         %.1f\xC2\xB0 from %d rooms\nOutdoor:       %s%.0f\xC2\xB0\nThermostat:    %s\nLast report:   %s\nHeat source:   %s\nMode:          %s",
-        actName(s.action),(double)s.fusedTempC,(int)s.sensorCount, s.outdoorValid?"":"-- ",(double)s.outdoorTempC,
+        actName(s.action),(double)s.fusedTempC,rooms, s.outdoorValid?"":"-- ",(double)s.outdoorTempC,
         lk, ag[0]?ag:"--", s.therm.heatSource[0]?s.therm.heatSource:"--", modeName(s.mode)); }
     else if(s.hasBus)
       snprintf(sb,sizeof(sb),"Now running:   %s\nReading:       %.1f\xC2\xB0 from %d rooms\nOutdoor:       %s%.0f\xC2\xB0\nCompressor:    %s\nGas modulation: %.0f%%\nBus:           %s\nMode:          %s",
