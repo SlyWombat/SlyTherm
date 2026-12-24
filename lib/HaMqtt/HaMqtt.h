@@ -588,5 +588,28 @@ std::string fanCirculatePctDiscoveryJson();
 std::string emergencyHeatDiscoveryJson();  // #163 number, °C, config: safe heat setpoint
 std::string emergencyCoolDiscoveryJson();  // #163 number, °C, config: safe cool setpoint
 
+// ---------- Dashboard mode (#234 bridge, #235 rooms) ----------
+// The hub in front of a thermostat that Home Assistant owns. It publishes
+// SENSORS only — never a climate entity (two thermostats for one furnace is
+// exactly what dashboard mode exists to stop).
+namespace topic {
+constexpr const char* kBridgeState    = SLYTHERM_TOPIC_PREFIX "bridge/state";  // HA -> hub, retained
+constexpr const char* kBridgeCmd      = SLYTHERM_TOPIC_PREFIX "bridge/cmd";    // hub -> HA
+constexpr const char* kStateRooms     = SLYTHERM_TOPIC_PREFIX "state/rooms";   // retained JSON (lib/RoomsView)
+constexpr const char* kStateThermLink = SLYTHERM_TOPIC_PREFIX "state/therm_link";  // ok|ha_down|therm_down|none
+}  // namespace topic
+
+std::string houseTempDiscoveryJson();      // sensor, °C: the fused house temperature
+std::string roomsSpreadDiscoveryJson();    // sensor, °C: warmest room minus coldest
+std::string roomsColdestDiscoveryJson();   // sensor, °C, attributes carry the room name
+std::string roomsWarmestDiscoveryJson();
+std::string thermLinkDiscoveryJson();      // sensor, diagnostic: link to the thermostat
+
+// Discovery topics a CT-485 Controller publishes that mean nothing in front
+// of someone else's thermostat. The hub clears each one (empty retained
+// payload) on connect, which removes the entity from Home Assistant: this is
+// the cutover in #234. Per-sensor entities are not in this list; they stay.
+std::vector<std::string> dashboardRetiredDiscoveryTopics();
+
 }  // namespace hamqtt
 }  // namespace dettson

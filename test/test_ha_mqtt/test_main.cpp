@@ -1206,6 +1206,48 @@ static void test_furnace_last_seen_poll_and_stall_entities() {
   TEST_ASSERT_TRUE(has(st, "\"device_class\":\"problem\""));
 }
 
+// Dashboard mode (#234, #235): sensors only, and the list of entities a hub
+// removes must cover everything a CT-485 Controller announces about itself.
+static void test_dashboard_mode_sensors_and_retired_entities() {
+  using namespace dettson::hamqtt;
+  const std::string house = houseTempDiscoveryJson();
+  TEST_ASSERT_TRUE(house.find("\"unique_id\":\"slytherm_house_temp\"") != std::string::npos);
+  TEST_ASSERT_TRUE(house.find("slytherm/state/fusion") != std::string::npos);
+  TEST_ASSERT_TRUE(house.find("value_json.temp") != std::string::npos);
+  const std::string spread = roomsSpreadDiscoveryJson();
+  TEST_ASSERT_TRUE(spread.find("slytherm/state/rooms") != std::string::npos);
+  TEST_ASSERT_TRUE(spread.find("value_json.spread") != std::string::npos);
+  TEST_ASSERT_TRUE(roomsColdestDiscoveryJson().find("value_json.coldestC") != std::string::npos);
+  TEST_ASSERT_TRUE(roomsWarmestDiscoveryJson().find("value_json.warmestC") != std::string::npos);
+  TEST_ASSERT_TRUE(thermLinkDiscoveryJson().find("slytherm/state/therm_link") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("slytherm/bridge/state", topic::kBridgeState);
+  TEST_ASSERT_EQUAL_STRING("slytherm/bridge/cmd", topic::kBridgeCmd);
+
+  const std::vector<std::string> gone = dashboardRetiredDiscoveryTopics();
+  auto has = [&gone](const std::string& t) {
+    for (const auto& x : gone) if (x == t) return true;
+    return false;
+  };
+  TEST_ASSERT_TRUE(has(discoveryTopic("climate", "hvac")));
+  TEST_ASSERT_TRUE(has(discoveryTopic("sensor", "modulation")));
+  TEST_ASSERT_TRUE(has(discoveryTopic("sensor", "fusion")));
+  TEST_ASSERT_TRUE(has(discoveryTopic("switch", "em_heat")));
+  TEST_ASSERT_TRUE(has(discoveryTopic("select", "hold_duration")));
+  TEST_ASSERT_TRUE(has(discoveryTopic("binary_sensor", "furnace_poll_stalled")));
+  for (size_t i = 0; i < kFurnaceStatusKeyCount; ++i) {
+    TEST_ASSERT_TRUE(has(discoveryTopic(furnaceStatusComponent(kFurnaceStatusKeys[i]),
+                                        std::string("furnace_") + kFurnaceStatusKeys[i])));
+  }
+  // what the hub itself announces is never in the list
+  for (const char* keep : {"house_temp", "rooms_spread", "rooms_coldest", "rooms_warmest",
+                           "therm_link", "sensor_living_age"}) {
+    TEST_ASSERT_FALSE(has(discoveryTopic("sensor", keep)));
+  }
+  // no duplicates
+  for (size_t i = 0; i < gone.size(); ++i)
+    for (size_t j = i + 1; j < gone.size(); ++j) TEST_ASSERT_TRUE(gone[i] != gone[j]);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_topic_map_matches_docs);
@@ -1263,5 +1305,6 @@ int main() {
   RUN_TEST(test_furnace_status_discovery_expires_and_never_collides);
   RUN_TEST(test_furnace_status_units_and_components);
   RUN_TEST(test_furnace_last_seen_poll_and_stall_entities);
+  RUN_TEST(test_dashboard_mode_sensors_and_retired_entities);
   return UNITY_END();
 }

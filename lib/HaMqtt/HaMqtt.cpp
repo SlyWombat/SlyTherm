@@ -1278,5 +1278,100 @@ std::string emergencyCoolDiscoveryJson() {
   return entityDiscoveryJson(e);
 }
 
+// ---------- Dashboard mode (#234, #235) ----------
+
+std::string houseTempDiscoveryJson() {
+  EntitySpec e;
+  e.name = "SlyTherm House Temperature";
+  e.uniqueId = "slytherm_house_temp";
+  e.stateTopic = topic::kStateFusion;
+  e.unit = "°C";
+  e.deviceClass = "temperature";
+  e.stateClass = "measurement";
+  e.valueTemplate = "{{ value_json.temp }}";
+  e.jsonAttributesTopic = topic::kStateFusion;
+  return entityDiscoveryJson(e);
+}
+
+std::string roomsSpreadDiscoveryJson() {
+  EntitySpec e;
+  e.name = "SlyTherm Room Spread";
+  e.uniqueId = "slytherm_rooms_spread";
+  e.stateTopic = topic::kStateRooms;
+  e.unit = "°C";
+  e.stateClass = "measurement";
+  e.valueTemplate = "{{ value_json.spread }}";
+  e.jsonAttributesTopic = topic::kStateRooms;
+  e.icon = "mdi:arrow-expand-vertical";
+  return entityDiscoveryJson(e);
+}
+
+std::string roomsColdestDiscoveryJson() {
+  EntitySpec e;
+  e.name = "SlyTherm Coldest Room";
+  e.uniqueId = "slytherm_rooms_coldest";
+  e.stateTopic = topic::kStateRooms;
+  e.unit = "°C";
+  e.deviceClass = "temperature";
+  e.stateClass = "measurement";
+  e.valueTemplate = "{{ value_json.coldestC }}";
+  e.jsonAttributesTopic = topic::kStateRooms;
+  return entityDiscoveryJson(e);
+}
+
+std::string roomsWarmestDiscoveryJson() {
+  EntitySpec e;
+  e.name = "SlyTherm Warmest Room";
+  e.uniqueId = "slytherm_rooms_warmest";
+  e.stateTopic = topic::kStateRooms;
+  e.unit = "°C";
+  e.deviceClass = "temperature";
+  e.stateClass = "measurement";
+  e.valueTemplate = "{{ value_json.warmestC }}";
+  e.jsonAttributesTopic = topic::kStateRooms;
+  return entityDiscoveryJson(e);
+}
+
+std::string thermLinkDiscoveryJson() {
+  EntitySpec e;
+  e.name = "SlyTherm Thermostat Link";
+  e.uniqueId = "slytherm_therm_link";
+  e.stateTopic = topic::kStateThermLink;
+  e.diagnostic = true;
+  e.icon = "mdi:lan-connect";
+  return entityDiscoveryJson(e);
+}
+
+std::vector<std::string> dashboardRetiredDiscoveryTopics() {
+  std::vector<std::string> t;
+  auto add = [&t](const char* component, const std::string& objectId) {
+    t.push_back(discoveryTopic(component, objectId));
+  };
+  add("climate", "hvac");
+  for (const char* s : {"active_equipment", "modulation", "blower", "filter_life",
+                        "energy_gas", "energy_hp", "energy_cool", "cost_gas", "cost_elec",
+                        "suggested_schedule", "fault", "furnace_last_seen", "last_error",
+                        "compressor_min_off_remaining", "hold", "lock", "outdoor_temp",
+                        "outdoor_source", "fusion", "changeover_reason", "status_line",
+                        "tracking_line"}) {
+    add("sensor", s);
+  }
+  for (size_t i = 0; i < kFurnaceStatusKeyCount; ++i) {
+    add(furnaceStatusComponent(kFurnaceStatusKeys[i]),
+        std::string("furnace_") + kFurnaceStatusKeys[i]);
+  }
+  for (const char* s : {"furnace_poll_stalled", "health", "compressor_locked_out"}) {
+    add("binary_sensor", s);
+  }
+  for (const char* s : {"furnace_menu_poll", "em_heat", "smart_recovery"}) add("switch", s);
+  for (const char* s : {"fan_circulate_min", "fan_circulate_pct", "emergency_heat",
+                        "emergency_cool"}) {
+    add("number", s);
+  }
+  add("button", "filter_reset");
+  add("select", "hold_duration");
+  return t;
+}
+
 }  // namespace hamqtt
 }  // namespace dettson
