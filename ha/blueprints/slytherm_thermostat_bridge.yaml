@@ -96,6 +96,18 @@ blueprint:
           domain: sensor
           device_class: temperature
           multiple: false
+    heard_entity:
+      name: Thermostat last heard from (optional)
+      description: >-
+        An entity that changes every time the integration hears from the
+        thermostat, for example a request counter. The panels show how long
+        ago that was, and turn the line amber past 15 minutes. Leave it empty
+        if you have none: the thermostat entity's own timestamps only move
+        when a value changes, so a steady thermostat would look stale.
+      default: []
+      selector:
+        entity:
+          multiple: false
 
 variables:
   thermostat: !input thermostat
@@ -107,6 +119,7 @@ variables:
   tariff_entity: !input tariff_entity
   price_entity: !input price_entity
   outdoor_entity: !input outdoor_entity
+  heard_entity: !input heard_entity
   # What a panel may ask for: the tighter of this blueprint's limits and the
   # thermostat's own.
   limit_low: >-
@@ -216,10 +229,10 @@ action:
           'highC': state_attr(thermostat, 'target_temp_high'),
           'currentC': state_attr(thermostat, 'current_temperature'),
           'rh': state_attr(thermostat, 'current_humidity'),
-          'minC': state_attr(thermostat, 'min_temp'),
-          'maxC': state_attr(thermostat, 'max_temp'),
-          'reported': (states[thermostat].last_reported | as_timestamp | int)
-                      if states[thermostat] else none,
+          'minC': limit_low,
+          'maxC': limit_high,
+          'reported': (states[heard_entity].last_changed | as_timestamp | int)
+                      if heard_entity and states[heard_entity] else none,
           'heatSource': (heat_source | trim)[:15] if heat_source | trim else none,
           'tariff': (tariff | trim)[:15] if tariff | trim else none,
           'price': states(price_entity) | float(none) if price_entity else none,

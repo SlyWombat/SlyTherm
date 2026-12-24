@@ -35,6 +35,10 @@ whole mode and the wire contract.
    sensor, a price sensor and an outdoor temperature sensor; the panels show
    whichever you give.
 4. Set the lowest and highest target a panel may set (10 and 28 °C to start).
+5. Optionally pick a "last heard from" entity: one that changes every time the
+   integration hears from the thermostat, such as a request counter. The
+   panels then show how long ago that was, in amber past 15 minutes. Without
+   it the panels show no age.
 
 **Verify** by listening to `slytherm/bridge/state`: a JSON message arrives at
 once and then every minute. Publishing

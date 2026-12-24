@@ -39,6 +39,7 @@ input_boolean:
   heater:
   heat_source:
     initial: true
+  heard:
 input_number:
   room:
     min: 0
@@ -80,6 +81,7 @@ automation:
         tariff_entity: sensor.tariff
         price_entity: sensor.price
         outdoor_entity: sensor.outdoor
+        heard_entity: input_boolean.heard
 YAML
 cat > $D/e2e/.storage/core.config_entries <<'JSON'
 {"version":1,"minor_version":1,"key":"core.config_entries","data":{"entries":[
@@ -103,6 +105,8 @@ want() { # label, substring, seconds
 }
 want "first state after start" '"ok":true' 150 || { docker logs sbt-ha 2>&1 | tail -30; exit 1; }
 sleep 15   # Home Assistant subscribes a few seconds after it starts
+want "limits are the panel's, not the thermostat's" '"minC":10.0,"maxC":28.0,' 10
+want "last heard comes from the chosen entity" '"reported":1' 10
 pub '{"type":"setpoint","targetC":21.5}';            want "setpoint 21.5" '"targetC":21.5,' 20
 pub '{"type":"setpoint","targetC":40}';              want "clamped to ceiling 28" '"targetC":28.0,' 20
 pub '{"type":"setpoint","targetC":1}';               want "clamped to floor 10" '"targetC":10.0,' 20

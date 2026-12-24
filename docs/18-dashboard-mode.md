@@ -89,6 +89,11 @@ Bridge (Home Assistant ⇄ hub):
 `slytherm/bridge/state` fields: `v` (1), `ts`, `ok`, `mode`, `modes`,
 `action`, `targetC`, `lowC`, `highC`, `currentC`, `rh`, `minC`, `maxC`,
 `reported`, `heatSource`, `tariff`, `price`, `outdoorC`. `null` means absent.
+`minC` and `maxC` are the limits a panel may set: the tighter of the
+blueprint's limits and the thermostat's own. `reported` is when the
+integration last heard from the thermostat. It is only sent when the
+blueprint is given a "last heard from" entity, because a `climate` entity's
+own timestamps only move when a value changes.
 The once-a-minute message is also the heartbeat. There is no acknowledgement
 of a command: the confirmation is the thermostat's state coming back.
 
@@ -149,7 +154,7 @@ the panels.
 
 - `pio test -e native -f test_dashboard_hub -f test_thermostat_mirror -f test_rooms_view`
 - `tools/ha_bridge_e2e.sh` runs the blueprint in a throwaway Home Assistant
-  with a test thermostat and checks eight behaviours, including the clamps.
+  with a test thermostat and checks ten behaviours, including the clamps.
 
 ## Not built yet
 

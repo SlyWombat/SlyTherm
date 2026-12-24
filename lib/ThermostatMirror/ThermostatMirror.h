@@ -8,7 +8,7 @@
 //     {"v":1,"ts":1798137000,"ok":true,
 //      "mode":"heat","modes":["off","heat","cool"],"action":"idle",
 //      "targetC":20.0,"lowC":null,"highC":null,
-//      "currentC":20.4,"rh":43,"minC":5,"maxC":30,
+//      "currentC":20.4,"rh":43,"minC":10,"maxC":28,
 //      "reported":1798136990,
 //      "heatSource":"Gas","tariff":"Mid-Peak","price":0.146,"outdoorC":9.4}
 //   UP    slytherm/bridge/cmd     (not retained)
@@ -59,7 +59,7 @@ struct BridgeState {
   bool  hasCurrent = false; float currentC = 0.0f;             // the thermostat's own reading
   bool  hasRh = false;      float rh = 0.0f;
   float minC = 5.0f, maxC = 35.0f;
-  uint32_t reported = 0;    // unix seconds of the integration's last report; 0 = unknown
+  uint32_t reported = 0;    // unix seconds the integration last heard from it; 0 = unknown
   char  heatSource[kLabelLen] = {};
   char  tariff[kLabelLen] = {};
   bool  hasPrice = false;   float price = 0.0f;
