@@ -342,10 +342,11 @@ static void test_panel_tap_goes_out_and_is_confirmed() {
   // two taps on the panel's + button, half a second apart
   ui::UiIntent it;
   while (m.popIntent(it)) {}
-  m.adjustSetpoint(ui::thermTargetSide(m.state()), 0.5f);
+  m.adjustThermTarget(0.5f);
   TEST_ASSERT_TRUE(m.popIntent(it));
+  TEST_ASSERT_TRUE(m.state().therm.pending);              // marked at once, before the hub answers
   TEST_ASSERT_TRUE(h.onPanelIntent(it, at(11)));
-  m.adjustSetpoint(ui::thermTargetSide(m.state()), 0.5f);
+  m.adjustThermTarget(0.5f);
   TEST_ASSERT_TRUE(m.popIntent(it));
   TEST_ASSERT_TRUE(h.onPanelIntent(it, at(11, 500)));
 
@@ -459,6 +460,40 @@ static void test_cool_mode_uses_the_cool_side() {
   TEST_ASSERT_EQUAL_STRING("{\"type\":\"setpoint\",\"targetC\":23.50}", ob.get("slytherm/bridge/cmd").c_str());
 }
 
+static void test_remote_target_intent_and_the_second_echo() {
+  Hub h;
+  Outbox ob;
+  bringUp(h, ob);
+  ob.clear();
+  // the full range of the thermostat, which the heat/cool pair form cannot carry
+  h.onMessage("slytherm/remote/d2d30c/intent", "{\"id\":5,\"type\":\"target\",\"targetC\":29.5}", at(11));
+  h.tick(at(11));
+  ob.drain(h);
+  TEST_ASSERT_EQUAL_INT(1, ob.count["slytherm/remote/state"]);     // answered at once
+  TEST_ASSERT_TRUE(echoOf(ob).dash.pending);
+  h.tick(at(12));
+  h.tick(at(13));
+  ob.drain(h);
+  TEST_ASSERT_EQUAL_STRING("{\"type\":\"setpoint\",\"targetC\":29.50}", ob.get("slytherm/bridge/cmd").c_str());
+  // the Remote ignores echoes for 2 s after its own tap: it is told again after that
+  h.tick(at(14));
+  ob.drain(h);
+  TEST_ASSERT_EQUAL_INT(2, ob.count["slytherm/remote/state"]);
+  // past the thermostat's limit is clamped, not dropped
+  ob.clear();
+  h.onMessage("slytherm/remote/d2d30c/intent", "{\"id\":6,\"type\":\"target\",\"targetC\":45}", at(20));
+  for (uint32_t s = 20; s <= 23; ++s) h.tick(at(s));
+  ob.drain(h);
+  TEST_ASSERT_EQUAL_STRING("{\"type\":\"setpoint\",\"targetC\":30.00}", ob.get("slytherm/bridge/cmd").c_str());
+  // a re-sent intent (same id) is not acted on twice but is still answered
+  ob.clear();
+  h.onMessage("slytherm/remote/d2d30c/intent", "{\"id\":6,\"type\":\"target\",\"targetC\":45}", at(24));
+  h.tick(at(24));
+  ob.drain(h);
+  TEST_ASSERT_EQUAL_INT(1, ob.count["slytherm/remote/state"]);
+  TEST_ASSERT_FALSE(ob.has("slytherm/bridge/cmd"));
+}
+
 // ------------------------------------------------------------------ faults
 
 static void test_home_assistant_going_quiet_is_an_alarm_and_blocks_taps() {
@@ -480,10 +515,14 @@ static void test_home_assistant_going_quiet_is_an_alarm_and_blocks_taps() {
   TEST_ASSERT_EQUAL_STRING("Home Assistant not responding", m.state().alarms[0].text);
   TEST_ASSERT_FALSE(ui::thermCanAdjust(m.state()));
 
-  // a tap anyway (an old Remote does not know): refused, and the panel snaps back
+  // the panel itself refuses the tap
   ob.clear();
-  m.adjustSetpoint(ui::SetpointSide::kHeat, 2.0f);
   ui::UiIntent it;
+  m.adjustThermTarget(2.0f);
+  TEST_ASSERT_FALSE(m.popIntent(it));
+  // a tap anyway (a Remote on older firmware does not know): refused by the
+  // hub, and the panel snaps back
+  m.adjustSetpoint(ui::SetpointSide::kHeat, 2.0f);
   TEST_ASSERT_TRUE(m.popIntent(it));
   h.onPanelIntent(it, at(171));
   for (uint32_t s = 171; s <= 175; ++s) h.tick(at(s));
@@ -600,6 +639,7 @@ int main() {
   RUN_TEST(test_panel_tap_goes_out_and_is_confirmed);
   RUN_TEST(test_unconfirmed_tap_reverts_on_every_panel);
   RUN_TEST(test_remote_intents);
+  RUN_TEST(test_remote_target_intent_and_the_second_echo);
   RUN_TEST(test_cool_mode_uses_the_cool_side);
   RUN_TEST(test_home_assistant_going_quiet_is_an_alarm_and_blocks_taps);
   RUN_TEST(test_thermostat_unavailable_and_bridge_never_set_up);

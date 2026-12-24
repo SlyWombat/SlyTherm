@@ -644,6 +644,7 @@ void pumpIntents() {
     std::string j;
     switch (it.type) {
       case IntentType::kSetSetpoints: j = rl::intentSetpointsJson(gIntentId + 1, it.heatC, it.coolC); break;
+      case IntentType::kSetTarget: j = rl::intentTargetJson(gIntentId + 1, it.targetC); break;  // #234
       case IntentType::kSetMode: {
         rl::Mode m = rl::Mode::kOff;
         if (it.mode == UserMode::kHeat || it.mode == UserMode::kEmergencyHeat) m = rl::Mode::kHeat;

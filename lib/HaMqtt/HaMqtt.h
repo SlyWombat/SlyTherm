@@ -371,8 +371,16 @@ enum class RemoteIntentType : uint8_t {
   kSetpoints, kMode, kPreset, kHold, kClearHold,
   // #118: vacation + alarm-ack round-trip from a Remote (same re-validated
   // control-task path as the local UI's intents).
-  kVacation, kClearVacation, kAckAlarms
+  kVacation, kClearVacation, kAckAlarms,
+  // #234 dashboard mode: one target for a thermostat the hub mirrors. Only
+  // the dashboard hub acts on it.
+  kTarget
 };
+
+// A "target" intent outside this band is junk, not a request. The hub clamps
+// what passes to the thermostat's own limits.
+constexpr float kRemoteTargetMinC = 0.0f;
+constexpr float kRemoteTargetMaxC = 50.0f;
 
 struct RemoteIntent {
   uint32_t id = 0;   // Remote-local monotonic sequence number, for dedupe;
@@ -386,6 +394,7 @@ struct RemoteIntent {
   HoldType hold = HoldType::kNone;  // kHold
   uint16_t vacStartDays = 0;  // kVacation: start offset in days (0-30)
   uint16_t vacNights = 1;     // kVacation: length in nights (1-60); eco setpoints ride heatC/coolC
+  float targetC = 0.0f;       // kTarget
 };
 
 // {"id":<uint32>,"type":"setpoints"|"mode"|"preset"|"hold"|"clear_hold", ...}

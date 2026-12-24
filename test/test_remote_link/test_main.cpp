@@ -275,6 +275,11 @@ static void test_dash_extras_text_cannot_break_the_json() {
   TEST_ASSERT_EQUAL_STRING("nope", withDashExtras("nope", d).c_str());
 }
 
+static void test_intent_target_bytes() {  // #234
+  TEST_ASSERT_EQUAL_STRING("{\"id\":12,\"type\":\"target\",\"targetC\":21.5}",
+                           intentTargetJson(12, 21.5f).c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_live_broker_fixture);
@@ -292,5 +297,6 @@ int main() {
   RUN_TEST(test_dash_extras_absent_from_a_ct485_controller);
   RUN_TEST(test_dash_extras_minimal_and_link_states);
   RUN_TEST(test_dash_extras_text_cannot_break_the_json);
+  RUN_TEST(test_intent_target_bytes);
   return UNITY_END();
 }

@@ -1248,6 +1248,21 @@ static void test_dashboard_mode_sensors_and_retired_entities() {
     for (size_t j = i + 1; j < gone.size(); ++j) TEST_ASSERT_TRUE(gone[i] != gone[j]);
 }
 
+static void test_parse_remote_intent_target() {  // #234
+  using namespace dettson::hamqtt;
+  RemoteIntent r;
+  TEST_ASSERT_TRUE(parseRemoteIntentJson("{\"id\":12,\"type\":\"target\",\"targetC\":21.5}", r));
+  TEST_ASSERT_EQUAL(static_cast<int>(RemoteIntentType::kTarget), static_cast<int>(r.type));
+  TEST_ASSERT_EQUAL_UINT32(12, r.id);
+  TEST_ASSERT_EQUAL_FLOAT(21.5f, r.targetC);
+  // a thermostat that goes down to 5 is fine; the heat/cool pair form stops at 10
+  TEST_ASSERT_TRUE(parseRemoteIntentJson("{\"id\":13,\"type\":\"target\",\"targetC\":5.0}", r));
+  TEST_ASSERT_FALSE(parseRemoteIntentJson("{\"id\":14,\"type\":\"target\"}", r));
+  TEST_ASSERT_FALSE(parseRemoteIntentJson("{\"id\":14,\"type\":\"target\",\"targetC\":\"hot\"}", r));
+  TEST_ASSERT_FALSE(parseRemoteIntentJson("{\"id\":14,\"type\":\"target\",\"targetC\":99}", r));
+  TEST_ASSERT_FALSE(parseRemoteIntentJson("{\"id\":14,\"type\":\"target\",\"targetC\":-40}", r));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_topic_map_matches_docs);
@@ -1306,5 +1321,6 @@ int main() {
   RUN_TEST(test_furnace_status_units_and_components);
   RUN_TEST(test_furnace_last_seen_poll_and_stall_entities);
   RUN_TEST(test_dashboard_mode_sensors_and_retired_entities);
+  RUN_TEST(test_parse_remote_intent_target);
   return UNITY_END();
 }

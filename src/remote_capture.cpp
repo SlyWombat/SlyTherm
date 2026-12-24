@@ -219,6 +219,10 @@ void noteIntent(const UiIntent& it, const char* presetName) {
     case IntentType::kClearVacation:
       strlcpy(ev.kind, "vac_clear", sizeof(ev.kind));
       break;
+    case IntentType::kSetTarget:  // #234: a tap on a mirrored thermostat's one target
+      strlcpy(ev.kind, "setpoints", sizeof(ev.kind));
+      snprintf(ev.detail, sizeof(ev.detail), "target %.1f", static_cast<double>(it.targetC));
+      break;
     default:
       return;  // alarm ack / OTA — not an audit-capture change
   }

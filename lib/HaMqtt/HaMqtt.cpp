@@ -399,6 +399,12 @@ bool parseRemoteIntentJson(const char* json, RemoteIntent& out) {
     if (cv == nullptr || !numberToken(cv, c) || c < kClimateMinTempC || c > kClimateMaxTempC) return false;
     r.heatC = h;
     r.coolC = c;
+  } else if (typeStr == "target") {
+    r.type = RemoteIntentType::kTarget;
+    float t = 0.0f;
+    const char* v = findValue(json, "targetC");
+    if (v == nullptr || !numberToken(v, t) || t < kRemoteTargetMinC || t > kRemoteTargetMaxC) return false;
+    r.targetC = t;
   } else if (typeStr == "mode") {
     r.type = RemoteIntentType::kMode;
     std::string m;

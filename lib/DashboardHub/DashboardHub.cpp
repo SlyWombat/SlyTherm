@@ -319,13 +319,19 @@ void Hub::requestMode(hm::Mode m, Clock now) { mirror_.requestMode(toMirrorMode(
 void Hub::handleRemoteIntent(const char* remoteId, const char* payload, Clock now) {
   hm::RemoteIntent ri;
   if (!hm::parseRemoteIntentJson(payload, ri)) return;
+  // Answer every intent with an echo, changed or not, and a re-sent one too:
+  // a Remote keeps re-sending until it hears one. It also ignores echoes for
+  // 2 s after its own tap, so say it once more after that window.
+  lastEcho_.clear();
+  echoAgain_ = true;
+  echoAgainAtMs_ = now.ms + 2500u;
   if (remoteIntentIsDuplicate(remoteId, ri.id)) return;
   switch (ri.type) {
+    case hm::RemoteIntentType::kTarget: mirror_.requestTarget(ri.targetC, mnow(now)); break;
     case hm::RemoteIntentType::kSetpoints: requestSetpoints(ri.heatC, ri.coolC, now); break;
     case hm::RemoteIntentType::kMode: requestMode(ri.mode, now); break;
     default: break;   // presets, holds, vacation: not this thermostat's to give (#234)
   }
-  lastEcho_.clear();   // answer every intent with an echo, changed or not
 }
 
 bool Hub::onMessage(const char* topic, const char* payload, Clock now) {
@@ -356,6 +362,9 @@ bool Hub::onMessage(const char* topic, const char* payload, Clock now) {
 
 bool Hub::onPanelIntent(const ui::UiIntent& it, Clock now) {
   switch (it.type) {
+    case ui::IntentType::kSetTarget:
+      mirror_.requestTarget(it.targetC, mnow(now));
+      return true;
     case ui::IntentType::kSetSetpoints:
       requestSetpoints(it.heatC, it.coolC, now);
       return true;
@@ -581,6 +590,10 @@ void Hub::tick(Clock now) {
   }
   if (!connected_) return;
   if (discoveryDirty_) { discoveryDirty_ = false; publishDiscovery(); }
+  if (echoAgain_ && static_cast<int32_t>(now.ms - echoAgainAtMs_) >= 0) {
+    echoAgain_ = false;
+    lastEcho_.clear();
+  }
   const bool beat = now.s - lastHeartbeatS_ >= cfg_.heartbeatS;
   if (beat) lastHeartbeatS_ = now.s;
   publishState(now, beat);

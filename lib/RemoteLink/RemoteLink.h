@@ -149,6 +149,9 @@ bool parseControllerStatusJson(const char* json, ControllerStatus& out);
 // (field order irrelevant, but these are also byte-tested against fixtures).
 std::string intentSetpointsJson(uint32_t id, float heatC, float coolC);
 std::string intentModeJson(uint32_t id, Mode m);
+// #234 dashboard mode: {"id":N,"type":"target","targetC":21.5}. A CT-485
+// Controller does not know this type and ignores it.
+std::string intentTargetJson(uint32_t id, float targetC);
 std::string intentPresetJson(uint32_t id, const std::string& preset);
 std::string intentHoldJson(uint32_t id, Hold h);   // h != kNone
 std::string intentClearHoldJson(uint32_t id);

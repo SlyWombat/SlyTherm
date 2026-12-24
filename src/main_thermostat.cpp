@@ -1001,6 +1001,8 @@ void onMqttMessage(char* topic, uint8_t* payload, unsigned int len) {
               case hm::RemoteIntentType::kAckAlarms:  // #118
                 gPending.hasAckAlarms = true;
                 break;
+              case hm::RemoteIntentType::kTarget:  // #234: dashboard hub only
+                break;
             }
             gPending.anyInbound = true;
           }

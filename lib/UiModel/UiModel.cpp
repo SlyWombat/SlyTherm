@@ -231,11 +231,50 @@ void UiModel::adjustSetpoint(SetpointSide side, float deltaC) {
   enqueue(intent);
 }
 
+void UiModel::adjustThermTarget(float deltaC) {
+  if (!setpointChangeAllowed()) {
+    ++lockBlockedCommands_;
+    setDirty(kDirtyLock);
+    return;
+  }
+  if (!std::isfinite(deltaC)) {
+    ++rejectedCommands_;
+    return;
+  }
+  if (!thermCanAdjust(state_) || !state_.therm.single) return;
+  if (!(state_.therm.maxC > state_.therm.minC)) return;
+  const SetpointSide side = thermTargetSide(state_);
+  const float t = clampf(thermTargetC(state_) + deltaC, state_.therm.minC, state_.therm.maxC);
+  float d = cfg_.minSetpointDeltaC;
+  if (!(d > 0.0f)) d = 1.0f;
+  const float heat = side == SetpointSide::kCool ? t - d : t;
+  const float cool = side == SetpointSide::kCool ? t : t + d;
+  if (!feq(state_.heatSetpointC, heat) || !feq(state_.coolSetpointC, cool)) {
+    state_.heatSetpointC = heat;
+    state_.coolSetpointC = cool;
+  }
+  state_.therm.pending = true;   // until the thermostat's own state says so
+  state_.therm.note[0] = 0;
+  setDirty(kDirtySetpoints);
+
+  UiIntent intent;
+  intent.type = IntentType::kSetTarget;
+  intent.targetC = t;
+  intent.heatC = heat;
+  intent.coolC = cool;
+  enqueue(intent);
+}
+
 void UiModel::setMode(UserMode mode) {
   if (!settingsChangeAllowed()) {  // mode is a settings-class intent
     ++lockBlockedCommands_;
     setDirty(kDirtyLock);
     return;
+  }
+  if (state_.therm.backed) {
+    // #234: only what the thermostat offers, only while it can be reached.
+    if (state_.therm.link != DisplayState::ThermLink::kOk || !thermOffersMode(state_, mode)) return;
+    if (state_.mode != mode) { state_.therm.pending = true; state_.therm.note[0] = 0; }
   }
   if (state_.mode != mode) {
     state_.mode = mode;  // local echo only; control task owns the real mode

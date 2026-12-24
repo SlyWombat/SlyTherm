@@ -153,6 +153,7 @@ class Hub {
   bool connected_ = false;
   uint32_t bootS_ = 0; bool bootSet_ = false;
   uint32_t lastHeartbeatS_ = 0;
+  bool echoAgain_ = false; uint32_t echoAgainAtMs_ = 0;
   std::string lastEcho_, lastFusion_, lastRooms_, lastLink_, lastOutdoor_;
   std::deque<OutMsg> out_;
 };

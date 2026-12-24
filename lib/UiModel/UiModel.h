@@ -263,6 +263,7 @@ enum class IntentType : uint8_t {
   kClearVacation, // cancel/resume from vacation
   kOtaCheck,      // System sheet: check for a firmware update now
   kOtaApply,      // System sheet: download+stage the offered update (reboot stays furnace-idle-gated)
+  kSetTarget,     // #234 dashboard mode: one target for a mirrored thermostat; carries `targetC`
 };
 
 struct UiIntent {
@@ -274,6 +275,7 @@ struct UiIntent {
   HoldType   hold   = HoldType::kNone;  // kSetHold: the chosen hold duration
   uint16_t   vacStartDays = 0;          // kSetVacation: start offset in days (0 = today)
   uint16_t   vacNights    = 1;          // kSetVacation: length in nights (>=1)
+  float      targetC      = 0.0f;       // kSetTarget: the one target (heatC/coolC carry the shown pair)
 };
 
 // ---------- Deadband clamp+push ----------
@@ -484,6 +486,12 @@ class UiModel : public UiCommands {
 
   // --- UiCommands (screen event handlers call these) ---
   void adjustSetpoint(SetpointSide side, float deltaC) override;
+  // #234: move the one target of a mirrored thermostat. Clamped to the
+  // thermostat's own limits (not the furnace UI range), shown at once and
+  // marked pending until the thermostat's state confirms it. Does nothing
+  // when thermCanAdjust() is false or the thermostat has two setpoints
+  // (use adjustSetpoint for those).
+  void adjustThermTarget(float deltaC);
   void setMode(UserMode mode) override;
   void setPreset(Preset preset) override;
   void ackAlarms() override;

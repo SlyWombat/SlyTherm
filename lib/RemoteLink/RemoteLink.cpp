@@ -326,6 +326,12 @@ std::string intentSetpointsJson(uint32_t id, float heatC, float coolC) {
   return idPrefix(id) + b;
 }
 
+std::string intentTargetJson(uint32_t id, float targetC) {
+  char b[48];
+  snprintf(b, sizeof(b), "target\",\"targetC\":%.1f}", static_cast<double>(targetC));
+  return idPrefix(id) + b;
+}
+
 std::string intentModeJson(uint32_t id, Mode m) {
   return idPrefix(id) + "mode\",\"mode\":\"" + toString(m) + "\"}";
 }

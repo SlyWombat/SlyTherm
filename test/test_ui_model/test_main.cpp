@@ -805,6 +805,87 @@ static void test_format_therm_age() {
   formatThermAge(310, tiny, sizeof(tiny));  TEST_ASSERT_EQUAL_UINT(3, strlen(tiny));   // bounded
 }
 
+static void test_adjust_therm_target() {
+  UiModel m;
+  m.setSetpoints(20.0f, 22.8f);
+  m.setUserMode(UserMode::kHeat);
+  m.setThermostat(okTherm());
+  UiIntent it;
+  while (m.popIntent(it)) {}
+  m.clearDirty();
+
+  m.adjustThermTarget(0.5f);
+  TEST_ASSERT_TRUE(m.popIntent(it));
+  TEST_ASSERT_EQUAL(static_cast<int>(IntentType::kSetTarget), static_cast<int>(it.type));
+  TEST_ASSERT_EQUAL_FLOAT(20.5f, it.targetC);
+  TEST_ASSERT_EQUAL_FLOAT(20.5f, thermTargetC(m.state()));
+  TEST_ASSERT_TRUE(m.state().therm.pending);          // shown as a request at once
+  TEST_ASSERT_TRUE((m.dirty() & kDirtySetpoints) != 0);
+
+  // the thermostat's limits apply, not the furnace UI range (10..35 less a deadband)
+  m.adjustThermTarget(50.0f);
+  TEST_ASSERT_TRUE(m.popIntent(it));
+  TEST_ASSERT_EQUAL_FLOAT(30.0f, it.targetC);
+  m.adjustThermTarget(-50.0f);
+  TEST_ASSERT_TRUE(m.popIntent(it));
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, it.targetC);
+
+  // cooling: the cool side carries the target
+  m.setUserMode(UserMode::kCool);
+  m.setSetpoints(21.2f, 24.0f);
+  m.adjustThermTarget(-0.5f);
+  TEST_ASSERT_TRUE(m.popIntent(it));
+  TEST_ASSERT_EQUAL_FLOAT(23.5f, it.targetC);
+  TEST_ASSERT_EQUAL_FLOAT(23.5f, m.state().coolSetpointC);
+  TEST_ASSERT_TRUE(m.state().heatSetpointC < 23.5f);
+}
+
+static void test_adjust_therm_target_refused_when_it_cannot_work() {
+  UiIntent it;
+  { UiModel m;                                  // CT-485 persona: not this call's business
+    m.adjustThermTarget(0.5f);
+    TEST_ASSERT_FALSE(m.popIntent(it)); }
+  { UiModel m;                                  // Home Assistant is down
+    DisplayState::ThermostatView t = okTherm();
+    t.link = DisplayState::ThermLink::kHaDown;
+    m.setThermostat(t);
+    m.adjustThermTarget(0.5f);
+    TEST_ASSERT_FALSE(m.popIntent(it));
+    TEST_ASSERT_FALSE(m.state().therm.pending); }
+  { UiModel m;                                  // two setpoints: the pair call is the right one
+    DisplayState::ThermostatView t = okTherm();
+    t.single = false;
+    m.setThermostat(t);
+    m.adjustThermTarget(0.5f);
+    TEST_ASSERT_FALSE(m.popIntent(it)); }
+  { UiModel m;                                  // garbage in
+    m.setThermostat(okTherm());
+    m.adjustThermTarget(NAN);
+    TEST_ASSERT_FALSE(m.popIntent(it)); }
+}
+
+static void test_mode_change_on_a_mirrored_thermostat() {
+  UiModel m;
+  m.setUserMode(UserMode::kHeat);
+  m.setThermostat(okTherm());                   // offers off, heat, cool
+  UiIntent it;
+  while (m.popIntent(it)) {}
+  m.setMode(UserMode::kAuto);                   // not offered
+  TEST_ASSERT_FALSE(m.popIntent(it));
+  m.setMode(UserMode::kEmergencyHeat);          // never offered
+  TEST_ASSERT_FALSE(m.popIntent(it));
+  TEST_ASSERT_EQUAL(static_cast<int>(UserMode::kHeat), static_cast<int>(m.state().mode));
+  m.setMode(UserMode::kOff);
+  TEST_ASSERT_TRUE(m.popIntent(it));
+  TEST_ASSERT_EQUAL(static_cast<int>(IntentType::kSetMode), static_cast<int>(it.type));
+  TEST_ASSERT_TRUE(m.state().therm.pending);
+  DisplayState::ThermostatView t = okTherm();
+  t.link = DisplayState::ThermLink::kThermDown;
+  m.setThermostat(t);
+  m.setMode(UserMode::kHeat);
+  TEST_ASSERT_FALSE(m.popIntent(it));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_boot_state_is_safe_and_fully_dirty);
@@ -853,5 +934,8 @@ int main() {
   RUN_TEST(test_single_target_follows_the_mode);
   RUN_TEST(test_therm_can_adjust_and_modes_offered);
   RUN_TEST(test_format_therm_age);
+  RUN_TEST(test_adjust_therm_target);
+  RUN_TEST(test_adjust_therm_target_refused_when_it_cannot_work);
+  RUN_TEST(test_mode_change_on_a_mirrored_thermostat);
   return UNITY_END();
 }
