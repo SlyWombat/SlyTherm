@@ -68,7 +68,7 @@ SlyTherm has two modes. They share the wall UI, room-sensor fusion, presence, OT
 | Mode | What drives the equipment | State |
 | --- | --- | --- |
 | **CT-485 thermostat** | SlyTherm, directly over the furnace's CT-485 bus | 🧊 **Frozen 2026-12-24.** Drove cooling on a real Dettson Chinook for four weeks (July to August 2026), then listened to the OEM thermostat until December. It builds and its host tests pass, but it is no longer tested against a real furnace. |
-| **Dashboard** | Any thermostat Home Assistant exposes; SlyTherm panels sit on top | 🟢 **Active**, in design ([#233](https://github.com/SlyWombat/SlyTherm/issues/233)) |
+| **Dashboard** | Any thermostat Home Assistant exposes; SlyTherm panels sit on top | 🟢 **Active.** The bridge, hub firmware and screens are in `main` and build; not yet on a wall. See [`docs/18-dashboard-mode.md`](docs/18-dashboard-mode.md) ([#233](https://github.com/SlyWombat/SlyTherm/issues/233)) |
 
 The reference house moved to a conventional 24 V dual-fuel thermostat in December 2026, so the
 CT-485 work is kept here for people with communicating furnaces.

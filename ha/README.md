@@ -25,8 +25,8 @@ ha/
 
 `blueprints/slytherm_thermostat_bridge.yaml` puts one `climate` entity onto MQTT
 for the SlyTherm hub and applies the changes people make on the panels. The
-hub firmware for this mode is still being built (issue #234); the blueprint
-and its wire contract are ready.
+hub is the `dashboard_s3` firmware; `docs/18-dashboard-mode.md` describes the
+whole mode and the wire contract.
 
 1. Home Assistant and the hub must use the same MQTT broker.
 2. Copy the blueprint into `<config>/blueprints/automation/slytherm/` (or
@@ -49,6 +49,8 @@ What to know:
 - The heat source, tariff, price and outdoor values follow within a minute of
   changing. Thermostat changes are sent at once.
 - Celsius only for now.
+- The price is shown as given, per kWh. A value under 1 is shown in cents
+  (0.146 reads as "14.6c").
 - `tools/ha_bridge_e2e.sh` checks the blueprint end to end in a throwaway
   Home Assistant container. It does not touch your real one.
 

@@ -167,6 +167,7 @@ enum class KpMode{Set,Unlock};     // PIN keypad mode (ui_overlays.cpp owns the 
 void kpadOpen(KpMode m, const char* t);
 void promptUnlock();               // ui_overlays.cpp (PIN keypad)
 void holdEvt(lv_event_t*);         // ui_overlays.cpp — open hold chooser (#81)
+void dashTick();                   // ui_main.cpp — #234: pass over the Presets page on a mirrored thermostat
 void vacOpen(lv_event_t*);         // ui_overlays.cpp — open vacation sheet (#78)
 void openFan(lv_event_t*);         // ui_overlays.cpp — open Fan settings sheet (#128)
 void openNet(lv_event_t*);         // ui_overlays.cpp — Networking sub-sheet (Settings reorg)

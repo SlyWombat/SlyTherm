@@ -255,6 +255,34 @@ void applyEcho(const rl::ControllerEcho& e) {
   }
   // #118: vacation banner round-trip.
   gModel->setVacation(e.vacationActive, e.vacBanner.c_str());
+  // #234: the hub is in front of a thermostat it does not own. Its echo says
+  // so, and the panel becomes a truthful view of that thermostat. An echo
+  // without the marker is a CT-485 Controller's: back to the default view.
+  if (e.dash.present) {
+    DisplayState::ThermostatView t;
+    t.backed = true;
+    t.single = e.dash.single;
+    t.hasTarget = e.dash.hasTarget;
+    t.pending = e.dash.pending;
+    switch (e.dash.link) {
+      case rl::ThermLink::kOk: t.link = DisplayState::ThermLink::kOk; break;
+      case rl::ThermLink::kHaDown: t.link = DisplayState::ThermLink::kHaDown; break;
+      case rl::ThermLink::kThermDown: t.link = DisplayState::ThermLink::kThermDown; break;
+      default: t.link = DisplayState::ThermLink::kNone; break;
+    }
+    t.ageS = e.dash.thermAgeS;
+    t.modesMask = e.dash.modesMask;   // same bit layout on the wire and in the model
+    t.minC = e.dash.minC;
+    t.maxC = e.dash.maxC;
+    strlcpy(t.note, e.dash.note.c_str(), sizeof(t.note));
+    strlcpy(t.heatSource, e.dash.heatSource.c_str(), sizeof(t.heatSource));
+    strlcpy(t.tariff, e.dash.tariff.c_str(), sizeof(t.tariff));
+    t.hasPrice = e.dash.hasPrice;
+    t.price = e.dash.price;
+    gModel->setThermostat(t);
+  } else if (gModel->state().therm.backed) {
+    gModel->setThermostat(DisplayState::ThermostatView{});
+  }
   U();
 }
 

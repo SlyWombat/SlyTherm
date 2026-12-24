@@ -96,6 +96,7 @@ void service(){
     }
     if(gAmbient){ if(!gBlanked) renderAmbient(s); }   // skip drawing while blanked (invisible)
     else { renderMain(s); renderWifi(); renderServer(); }
+    if(!gAmbient) dashTick();   // #234: after the render, outside any LVGL event
     static uint32_t lastSnap=0;
     if(now-lastSnap>=8000){ lastSnap=now;
       static const char* tabs[]={"Home","Presets","Sensors","System","Settings","Diag"};

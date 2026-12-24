@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "ui_shared.h"
+#include "RoomsView.h"   // #235: the Rooms screen's numbers (pure, host-tested)
 #include "mqtt_cfg.h"
 #include "wifi_prov.h"   // Settings reorg: Networking card summary (ssid/ip/rssi)
 #ifdef SLYTHERM_CAM
@@ -62,6 +63,14 @@ lv_obj_t *gNavMenu=nullptr,*wCaret=nullptr;  // pull-down navigation
 lv_obj_t *modeBtns[4];
 lv_obj_t *gBtnListen=nullptr;   // Diag LISTEN button — render-gated on DisplayState.hasBus (#101)
 lv_obj_t *gBtnFurnace=nullptr;  // Diag Furnace button (#226) — same gate: only a bus node hears the pages
+// ---- dashboard mode (#234/#235): the panel in front of a thermostat that Home Assistant owns.
+// Everything here is gated on DisplayState.therm.backed; a CT-485 panel never sets it. ----
+lv_obj_t *wTherm=nullptr;                            // Home: heat source / rate / thermostat report age, or the refusal note
+lv_obj_t *wRoomsTitle=nullptr,*wRoomsSum=nullptr;    // Rooms: tab title + the spread / coldest / warmest line
+lv_obj_t *gNavBtns[6]={},*gCatCards[6]={};           // nav tiles + Settings cards, re-laid out when Presets / Fan are hidden
+lv_obj_t *wSmartLbl=nullptr,*wSmartHint=nullptr;     // System Mode sheet: the Smart setpoints row's texts
+bool gDash=false;                                    // persona last applied (applyPersona)
+uint32_t gTabPrev=0;                                 // last tab shown, for the swipe that passes over Presets (dashTick)
 // ---- event handlers (touch runs on the UI task; take the mutex around model) ----
 int gHoldReps=0;
 void spEvt(lv_event_t*e){ const lv_event_code_t c=lv_event_get_code(e);
@@ -70,7 +79,8 @@ void spEvt(lv_event_t*e){ const lv_event_code_t c=lv_event_get_code(e);
   const SetpointSide side=(d==1||d==-1)?SetpointSide::kHeat:SetpointSide::kCool; const float base=(d>0)?+0.5f:-0.5f;
   if(c==LV_EVENT_PRESSED){ gHoldReps=0; return; }
   float step=base; if(c==LV_EVENT_LONG_PRESSED_REPEAT && ++gHoldReps>12) step=base*2.0f;
-  L(); gM->adjustSetpoint(side,step); U(); }
+  // #234: one target on a mirrored thermostat goes out as a target, clamped to the thermostat's own limits
+  L(); { const DisplayState& ds=gM->state(); if(ds.therm.backed&&ds.therm.single) gM->adjustThermTarget(step); else gM->adjustSetpoint(side,step); } U(); }
 void modeEvt(lv_event_t*e){ if(uiLocked()){ promptUnlock(); return; } UserMode m=(UserMode)(intptr_t)lv_event_get_user_data(e); L(); gM->setMode(m); U(); }
 int gPresetSel=-1; uint32_t gPresetSelMs=0;   // #75: optimistic active-card highlight until the setpoints round-trip
 void presetEvt(lv_event_t*e){ if(uiLocked()){ promptUnlock(); return; } int idx=(int)(intptr_t)lv_event_get_user_data(e);  // #74: card == roster index
@@ -102,6 +112,9 @@ void buildHome(lv_obj_t*tab){ lv_obj_clear_flag(tab,LV_OBJ_FLAG_SCROLLABLE); lv_
   lv_obj_set_style_bg_color(gHoldBtn,lv_color_hex(COL_RAISED),0); lv_obj_set_style_shadow_width(gHoldBtn,0,0); lv_obj_set_style_radius(gHoldBtn,10,0);
   lv_obj_add_event_cb(gHoldBtn,holdEvt,LV_EVENT_CLICKED,nullptr);
   gHoldLbl=lv_label_create(gHoldBtn); lv_label_set_text(gHoldLbl,"Set a hold"); lv_obj_set_style_text_font(gHoldLbl,&lv_font_montserrat_16,0); lv_obj_center(gHoldLbl);
+  // #234 dashboard mode: a status line where the hold pill sits (there is no hold to set on someone else's thermostat)
+  wTherm=lv_label_create(tab); lv_obj_set_style_text_font(wTherm,&lv_font_montserrat_16,0); lv_obj_set_style_text_color(wTherm,lv_color_hex(COL_TEXT3),0);
+  lv_obj_set_width(wTherm,400); lv_label_set_long_mode(wTherm,LV_LABEL_LONG_WRAP); lv_obj_align(wTherm,LV_ALIGN_TOP_LEFT,26,334); lv_label_set_text(wTherm,""); lv_obj_add_flag(wTherm,LV_OBJ_FLAG_HIDDEN);
   // #78: vacation banner pill across the top of Home, shown while a vacation is set
   gVacHome=lv_label_create(tab); lv_obj_set_style_text_font(gVacHome,&lv_font_montserrat_20,0);
   lv_obj_set_style_text_color(gVacHome,lv_color_hex(COL_CRYO),0); lv_obj_set_style_bg_color(gVacHome,lv_color_hex(COL_RAISED),0);
@@ -173,7 +186,11 @@ static void srHeader(lv_obj_t*tab,const char*t,int x,int w,lv_text_align_t al){
   lv_obj_t*l=lv_label_create(tab); lv_label_set_text(l,t); lv_obj_set_style_text_font(l,&lv_font_montserrat_16,0);
   lv_obj_set_style_text_color(l,lv_color_hex(COL_TEXT3),0); lv_obj_set_width(l,w); lv_obj_set_style_text_align(l,al,0);
   lv_obj_align(l,LV_ALIGN_TOP_LEFT,4+x,40); }
-void buildSensors(lv_obj_t*tab){ lv_obj_clear_flag(tab,LV_OBJ_FLAG_SCROLLABLE); header(tab,"Room sensors");
+void buildSensors(lv_obj_t*tab){ lv_obj_clear_flag(tab,LV_OBJ_FLAG_SCROLLABLE); wRoomsTitle=header(tab,"Room sensors");
+  // #235: spread / coldest / warmest on the title line (the seven rows fill the page below); dashboard mode only
+  wRoomsSum=lv_label_create(tab); lv_obj_set_style_text_font(wRoomsSum,&lv_font_montserrat_16,0); lv_obj_set_style_text_color(wRoomsSum,lv_color_hex(COL_MUTED),0);
+  lv_obj_set_width(wRoomsSum,620); lv_obj_set_style_text_align(wRoomsSum,LV_TEXT_ALIGN_RIGHT,0); lv_label_set_long_mode(wRoomsSum,LV_LABEL_LONG_DOT);
+  lv_obj_align(wRoomsSum,LV_ALIGN_TOP_RIGHT,-8,8); lv_label_set_text(wRoomsSum,""); lv_obj_add_flag(wRoomsSum,LV_OBJ_FLAG_HIDDEN);
   // #89: column captions so the aligned Name / Temp / Presence columns read as a table
   srHeader(tab,"ROOM",SR_NAME_X,SR_NAME_W,LV_TEXT_ALIGN_LEFT);
   srHeader(tab,"TEMP",SR_TEMP_X,SR_TEMP_W,LV_TEXT_ALIGN_RIGHT);
@@ -254,10 +271,10 @@ void buildModeSheet(lv_obj_t*scr){ gModeSheet=sheetShell(scr,480,368,"System Mod
   // #183 Smart setpoints row: title + explainer left, switch right.
   lv_obj_t*srl=lv_label_create(gModeSheet); lv_label_set_text(srl,"Smart setpoints");
   lv_obj_set_style_text_font(srl,&lv_font_montserrat_24,0); lv_obj_set_style_text_color(srl,lv_color_hex(COL_INK),0);
-  lv_obj_align(srl,LV_ALIGN_TOP_LEFT,22,196);
+  lv_obj_align(srl,LV_ALIGN_TOP_LEFT,22,196); wSmartLbl=srl;
   lv_obj_t*srh=lv_label_create(gModeSheet); lv_label_set_text(srh,"Reach scheduled temperatures on time -\nstart early or coast, from learned ramp rates");
   lv_obj_set_style_text_font(srh,&lv_font_montserrat_16,0); lv_obj_set_style_text_color(srh,lv_color_hex(COL_TEXT3),0);
-  lv_obj_align(srh,LV_ALIGN_TOP_LEFT,22,228);
+  lv_obj_align(srh,LV_ALIGN_TOP_LEFT,22,228); wSmartHint=srh;
   wSmartSw=lv_switch_create(gModeSheet); lv_obj_set_size(wSmartSw,64,32); lv_obj_align(wSmartSw,LV_ALIGN_TOP_RIGHT,-22,196);
   lv_obj_set_style_bg_color(wSmartSw,lv_color_hex(COL_CRYO),LV_PART_INDICATOR|LV_STATE_CHECKED);
   lv_obj_add_event_cb(wSmartSw,smartRecEvt,LV_EVENT_VALUE_CHANGED,nullptr);
@@ -298,7 +315,7 @@ void buildSettings(lv_obj_t*tab){
   for(int i=0;i<6;i++){ lv_obj_t*c=lv_btn_create(tab); lv_obj_set_size(c,748,66); lv_obj_align(c,LV_ALIGN_TOP_LEFT,6,46+i*74);
     lv_obj_set_style_bg_color(c,lv_color_hex(COL_CARD),0); lv_obj_set_style_bg_color(c,lv_color_hex(COL_RAISED),LV_STATE_PRESSED);
     lv_obj_set_style_shadow_width(c,0,0); lv_obj_set_style_radius(c,10,0); lv_obj_set_style_pad_all(c,0,0);
-    lv_obj_add_event_cb(c,catCardEvt,LV_EVENT_CLICKED,(void*)(intptr_t)i);
+    lv_obj_add_event_cb(c,catCardEvt,LV_EVENT_CLICKED,(void*)(intptr_t)i); gCatCards[i]=c;
     lv_obj_t*t=lv_label_create(c); lv_label_set_text(t,cats[i].title); lv_obj_set_style_text_font(t,&lv_font_montserrat_24,0);
     lv_obj_set_style_text_color(t,lv_color_hex(COL_INK),0); lv_obj_align(t,LV_ALIGN_TOP_LEFT,16,10);
     lv_obj_t*sm=lv_label_create(c); lv_obj_set_style_text_font(sm,&lv_font_montserrat_20,0); lv_obj_set_style_text_color(sm,lv_color_hex(COL_MUTED),0);
@@ -355,7 +372,7 @@ void buildNavMenu(lv_obj_t*scr){
   const char* names[6]={"Home","Presets","Sensors","System","Settings","Diag"};
   const char* ic[6]={LV_SYMBOL_HOME,LV_SYMBOL_LIST,LV_SYMBOL_GPS,LV_SYMBOL_SETTINGS,LV_SYMBOL_SETTINGS,LV_SYMBOL_WARNING};
   for(int i=0;i<6;i++){ lv_obj_t*t=lv_btn_create(panel); lv_obj_set_size(t,244,128); lv_obj_align(t,LV_ALIGN_TOP_LEFT,16+(i%3)*256,16+(i/3)*140);
-    lv_obj_set_style_bg_color(t,lv_color_hex(COL_CARD),0); lv_obj_add_event_cb(t,onNavPick,LV_EVENT_CLICKED,(void*)(intptr_t)i);
+    lv_obj_set_style_bg_color(t,lv_color_hex(COL_CARD),0); lv_obj_add_event_cb(t,onNavPick,LV_EVENT_CLICKED,(void*)(intptr_t)i); gNavBtns[i]=t;
     lv_obj_t*l=lv_label_create(t); lv_label_set_text_fmt(l,"%s  %s",ic[i],names[i]); lv_obj_set_style_text_font(l,&lv_font_montserrat_28,0); lv_obj_center(l); }
 }
 
@@ -434,10 +451,132 @@ void fillPresenceLine(const DisplayState& s, char* b, size_t n){
   else snprintf(b,n,"No room sensor reporting");                // no local fallback: fails to no-demand
 }
 
+// ---------------------------------------------------------------------------
+// Dashboard mode (#234 Home, #235 Rooms). The thermostat belongs to Home
+// Assistant; this panel shows what it reports and passes taps on as requests.
+// Nothing below runs on a CT-485 panel (therm.backed is false there).
+// ---------------------------------------------------------------------------
+
+// The target the rooms are compared with: the one target, or with two
+// setpoints the one nearer the house temperature. None while the system is off.
+static bool dashTarget(const DisplayState& s,float* out){
+  if(!s.therm.backed||!s.therm.hasTarget||s.mode==UserMode::kOff) return false;
+  *out = s.therm.single ? thermTargetC(s) : rooms_view::pickTarget(s.heatSetpointC,s.coolSetpointC,s.fusedTempC,s.fusedTempValid);
+  return true; }
+
+// One Rooms row: temperature, then how far the room is from the target (blue
+// below, orange above, plain within a degree) and whether it is in use. A room
+// with no current reading says so and for how long, instead of an old number.
+// Colours inform; nothing is controlled from them. Returns false when the row
+// is not a dashboard-mode row (the caller then draws the CT-485 row).
+static bool dashRoomRow(lv_obj_t*temp,lv_obj_t*pres,const SensorRow& r,const DisplayState& s){
+  if(!s.therm.backed || r.emergency) return false;
+  char tb[16], st[48]; uint32_t col=COL_MUTED;
+  if(!r.healthy){ strcpy(tb,"--"); col=COL_WARN;
+    if(r.ageS==0u || r.ageS==0xFFFFFFFFu) strcpy(st,"no reading");
+    else if(r.ageS<3600u) snprintf(st,sizeof(st),"no reading, %lu min",(unsigned long)(r.ageS/60u));
+    else snprintf(st,sizeof(st),"no reading, %lu h",(unsigned long)(r.ageS/3600u)); }
+  else { snprintf(tb,sizeof(tb),"%.1f\xC2\xB0",(double)r.tempC);
+    float tgt=0.0f;
+    if(dashTarget(s,&tgt)){ const float d=rooms_view::delta(r.tempC,tgt); const rooms_view::Tone t=rooms_view::tone(d);
+      col = t==rooms_view::Tone::kBelow?COL_CRYO:(t==rooms_view::Tone::kAbove?COL_EMBER:COL_MUTED);
+      char dv[12]; if(fabsf(d)<0.05f) strcpy(dv,"0.0"); else snprintf(dv,sizeof(dv),"%+.1f",(double)d);
+      snprintf(st,sizeof(st),r.occupied?"%s\xC2\xB0 \xE2\x80\xA2 In use":"%s\xC2\xB0",dv); }
+    else strcpy(st,r.occupied?"In use":""); }
+  setTxt(temp,tb); setTxt(pres,st); lv_obj_set_style_text_color(pres,lv_color_hex(col),0); return true; }
+
+// Show or hide what only a furnace-running panel has. Called when the persona
+// changes (in practice once, when the first thermostat view arrives).
+static void showIf(lv_obj_t*o,bool show){ if(!o) return; if(show) lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN); }
+static void applyPersona(bool dash){
+  // Navigation: no Presets page (the thermostat owns its schedule); Sensors is the Rooms screen.
+  int k=0; for(int i=0;i<6;i++){ lv_obj_t*t=gNavBtns[i]; if(!t) continue;
+    if(dash&&i==1){ lv_obj_add_flag(t,LV_OBJ_FLAG_HIDDEN); continue; }
+    lv_obj_clear_flag(t,LV_OBJ_FLAG_HIDDEN); lv_obj_align(t,LV_ALIGN_TOP_LEFT,16+(k%3)*256,16+(k/3)*140); k++; }
+  if(gNavBtns[2]){ lv_obj_t*l=lv_obj_get_child(gNavBtns[2],0); if(l) lv_label_set_text_fmt(l,"%s  %s",LV_SYMBOL_GPS,dash?"Rooms":"Sensors"); }
+  if(wRoomsTitle) lv_label_set_text(wRoomsTitle,dash?"Rooms":"Room sensors");
+  showIf(wRoomsSum,dash);
+  // Settings: the Fan card drives a blower this panel does not run.
+  int slot=0; for(int i=0;i<6;i++){ lv_obj_t*c=gCatCards[i]; if(!c) continue;
+    if(dash&&i==2){ lv_obj_add_flag(c,LV_OBJ_FLAG_HIDDEN); continue; }
+    lv_obj_clear_flag(c,LV_OBJ_FLAG_HIDDEN); lv_obj_align(c,LV_ALIGN_TOP_LEFT,6,46+slot*74); slot++; }
+  // System Mode sheet: Smart setpoints is the furnace controller's feature.
+  showIf(wSmartLbl,!dash); showIf(wSmartHint,!dash); showIf(wSmartSw,!dash);
+  if(!dash){ showIf(wTherm,false); for(int i=0;i<4;i++) showIf(modeBtns[i],true);
+    if(wHeatSp) lv_obj_set_style_text_color(wHeatSp,lv_color_hex(COL_INK),0);
+    if(wCoolSp) lv_obj_set_style_text_color(wCoolSp,lv_color_hex(COL_INK),0);
+    for(lv_obj_t*c : {gHeatCard,gCoolCard}){ if(!c) continue; for(int j=2;j<=3;j++){ lv_obj_t*bt=lv_obj_get_child(c,j); if(bt) lv_obj_clear_state(bt,LV_STATE_DISABLED); } } } }
+
+// Swiping from Home would land on the empty Presets page: pass over it, in
+// the direction of travel. Called every UI service tick, outside any LVGL
+// event (the tab's scroll has ended by the time the active tab reads 1).
+void dashTick(){ if(!gTabview) return; const uint32_t a=lv_tabview_get_tab_act(gTabview);
+  if(gDash && a==1u){ const uint32_t to=(gTabPrev<1u)?2u:0u; lv_tabview_set_act(gTabview,to,LV_ANIM_OFF); gTabPrev=to; }
+  else gTabPrev=a; }
+
+void renderDash(const DisplayState& s){
+  if(gDash!=s.therm.backed){ gDash=s.therm.backed; applyPersona(gDash); }
+  if(!gDash) return;
+  char b[160]; const DisplayState::ThermostatView& t=s.therm; using TL=DisplayState::ThermLink;
+  // Action line: the thermostat's own word, or why there is none. A request on its way says so.
+  { uint32_t col=COL_MUTED;
+    if(t.link==TL::kNone) strcpy(b,"Waiting for the thermostat...");
+    else if(t.link==TL::kHaDown){ strcpy(b,"Home Assistant not responding"); col=COL_WARN; }
+    else if(t.link==TL::kThermDown){ strcpy(b,"Thermostat unavailable"); col=COL_WARN; }
+    else if(t.pending){ col=COL_WARN;
+      if(t.hasTarget && s.mode!=UserMode::kOff && t.single) snprintf(b,sizeof(b),"Setting %.1f\xC2\xB0...",(double)thermTargetC(s));
+      else strcpy(b,"Sending to the thermostat..."); }
+    else if(s.mode==UserMode::kOff) strcpy(b,"System off");
+    else if(s.action==HvacAction::kHeating){ snprintf(b,sizeof(b),"Heating to %.1f\xC2\xB0",(double)s.heatSetpointC); col=COL_EMBER; }
+    else if(s.action==HvacAction::kCooling){ snprintf(b,sizeof(b),"Cooling to %.1f\xC2\xB0",(double)s.coolSetpointC); col=COL_CRYO; }
+    else if(s.action==HvacAction::kFanOnly) strcpy(b,"Fan running");
+    else strcpy(b,"Idle");
+    setTxt(wAction,b); lv_obj_set_style_text_color(wAction,lv_color_hex(col),0); }
+  // Status line: a refused change first; otherwise heat source, rate, and how old the thermostat's report is.
+  if(wTherm){ uint32_t col=COL_TEXT3; b[0]=0;
+    if(t.note[0]){ strlcpy(b,t.note,sizeof(b)); col=COL_WARN; }
+    else if(t.link==TL::kOk){ size_t n=0; const char* sep="";
+      if(t.heatSource[0]){ n+=snprintf(b+n,sizeof(b)-n,"%s",t.heatSource); sep=" \xE2\x80\xA2 "; }
+      if(t.tariff[0] && n<sizeof(b)){ n+=snprintf(b+n,sizeof(b)-n,"%s%s",sep,t.tariff); sep=" \xE2\x80\xA2 "; }
+      if(t.hasPrice && n<sizeof(b)){   // per kWh: under 1 reads as cents
+        const char* lead=t.tariff[0]?" ":sep;
+        if(t.price<1.0f) n+=snprintf(b+n,sizeof(b)-n,"%s%.1fc",lead,(double)(t.price*100.0f)); else n+=snprintf(b+n,sizeof(b)-n,"%s%.2f",lead,(double)t.price);
+        sep=" \xE2\x80\xA2 "; }
+      char ag[24]; formatThermAge(t.ageS,ag,sizeof(ag));
+      if(ag[0] && n<sizeof(b)) snprintf(b+n,sizeof(b)-n,"%sthermostat %s",sep,ag);
+      if(t.ageS!=0xFFFFFFFFu && t.ageS>900u) col=COL_WARN; }   // #234: amber once the report is over 15 minutes old
+    static uint32_t lastCol=0; setTxt(wTherm,b); if(col!=lastCol){ lastCol=col; lv_obj_set_style_text_color(wTherm,lv_color_hex(col),0); }   // restyle only on change (a style write repaints)
+    showIf(wTherm,b[0]!=0); }
+  // Target cards: amber while the request is on its way; +/- dimmed when a tap cannot work; no card without a target.
+  { const bool can=thermCanAdjust(s); const uint32_t vc=t.pending?COL_WARN:COL_INK; static uint32_t lastVc=0;
+    if(vc!=lastVc){ lastVc=vc;
+      if(wHeatSp) lv_obj_set_style_text_color(wHeatSp,lv_color_hex(vc),0);
+      if(wCoolSp) lv_obj_set_style_text_color(wCoolSp,lv_color_hex(vc),0); }
+    for(lv_obj_t*c : {gHeatCard,gCoolCard}){ if(!c) continue;
+      if(!t.hasTarget) lv_obj_add_flag(c,LV_OBJ_FLAG_HIDDEN);
+      for(int j=2;j<=3;j++){ lv_obj_t*bt=lv_obj_get_child(c,j); if(!bt) continue;
+        if(can) lv_obj_clear_state(bt,LV_STATE_DISABLED); else lv_obj_add_state(bt,LV_STATE_DISABLED); } } }
+  // System Mode sheet: only the modes the thermostat lists.
+  { static uint8_t lastMask=0xFF;
+    if(t.modesMask!=lastMask){ lastMask=t.modesMask; const UserMode mv[4]={UserMode::kOff,UserMode::kHeat,UserMode::kCool,UserMode::kAuto};
+      for(int i=0;i<4;i++) showIf(modeBtns[i],thermOffersMode(s,mv[i])); } }
+  // Rooms summary: spread, coldest and warmest among rooms with a current reading.
+  if(wRoomsSum){ rooms_view::Room rr[kMaxSensorRows]; size_t n=0;
+    for(uint8_t i=0;i<s.sensorCount && n<kMaxSensorRows;i++){ const SensorRow& r=s.sensors[i]; if(r.emergency) continue;
+      rr[n].name=r.name; rr[n].tempC=r.tempC; rr[n].fresh=r.healthy; ++n; }
+    const rooms_view::Summary sm=rooms_view::summarize(rr,n);
+    if(sm.hasSpread && sm.coldest>=0 && sm.warmest>=0)
+      snprintf(b,sizeof(b),"Spread %.1f\xC2\xB0    Coldest %s %.1f\xC2\xB0    Warmest %s %.1f\xC2\xB0",(double)sm.spreadC,rr[sm.coldest].name,(double)sm.coldestC,rr[sm.warmest].name,(double)sm.warmestC);
+    else if(sm.fresh==1) strcpy(b,"One room reporting");
+    else strcpy(b,"No room reporting");
+    setTxt(wRoomsSum,b); }
+}
+
 // ---- render from a model snapshot ----
 void renderMain(const DisplayState& s){ char b[128];
   snprintf(b,sizeof(b),"%.1f",(double)s.fusedTempC); setTxt(wTemp, s.fusedTempValid?b:"--.-");
   if(wDeg) lv_obj_align_to(wDeg,wTemp,LV_ALIGN_OUT_RIGHT_TOP,2,12);  // digits change width -> re-pin the ° superscript
+  if(!s.therm.backed)   // #234: a mirrored thermostat's action line is written by renderDash, never guessed from temperatures
   { const bool heat=s.action==HvacAction::kHeating||s.action==HvacAction::kDefrosting, cool=s.action==HvacAction::kCooling;
     if(s.mode==UserMode::kOff && (heat||cool)){ strcpy(b,"Off \xE2\x80\xA2 finishing cycle"); lv_obj_set_style_text_color(wAction,lv_color_hex(COL_MUTED),0); }  // #173: mode off but compressor still serving its anti-short-cycle min-ON
     else if(heat){ snprintf(b,sizeof(b),"Heating to %.1f\xC2\xB0",(double)s.heatSetpointC); lv_obj_set_style_text_color(wAction,lv_color_hex(COL_EMBER),0); }
@@ -507,7 +646,7 @@ void renderMain(const DisplayState& s){ char b[128];
       if(sl) lv_obj_set_style_text_color(sl,lv_color_hex(COL_MUTED),0); } }
   { const bool optHeld=gPresetSel>=0 && millis()-gPresetSelMs<4000u;   // #75: optimistic highlight rides until the echo lands
     for(int i=0;i<(int)kMaxPresets;i++){ if(!gPresetBtns[i]) continue;
-      if(i>=(int)s.presetCount){ lv_obj_add_flag(gPresetBtns[i],LV_OBJ_FLAG_HIDDEN); continue; }   // #74: only show live presets
+      if(s.therm.backed || i>=(int)s.presetCount){ lv_obj_add_flag(gPresetBtns[i],LV_OBJ_FLAG_HIDDEN); continue; }   // #74: only show live presets (#234: none on a mirrored thermostat)
       char plbl[kUiPresetNameLen+4]; presetLabel(s.presets[i].name,plbl,sizeof(plbl));   // #90: Title-Case for display only
       setTxt(gPresetName[i], plbl);
       char pvv[40]; snprintf(pvv,sizeof(pvv),"heat %.0f\xC2\xB0   cool %.0f\xC2\xB0",(double)s.presets[i].heatC,(double)s.presets[i].coolC); setTxt(gPresetVal[i],pvv);
@@ -534,6 +673,7 @@ void renderMain(const DisplayState& s){ char b[128];
     if(i<(int)s.sensorCount){ const SensorRow&r=s.sensors[i];
       strlcpy(gRowName[i],r.name,sizeof(gRowName[i]));
       setTxt(ro.name, r.name);
+      if(!dashRoomRow(ro.temp,ro.pres,r,s)){   // #235: Rooms rows in dashboard mode; below is the CT-485 panel's row, unchanged
       char tb[16]; snprintf(tb,sizeof(tb),"%.1f\xC2\xB0",(double)r.tempC); setTxt(ro.temp,tb);
       // #89 single status word: stale > Following (drives demand) > In use (occupied) > Away[ Nh]
       char st[24];
@@ -546,6 +686,7 @@ void renderMain(const DisplayState& s){ char b[128];
       else snprintf(st,sizeof(st),"Away %luh",(unsigned long)(r.lastOccAgeS/3600u));
       setTxt(ro.pres,st);
       lv_obj_set_style_text_color(ro.pres,lv_color_hex(!r.healthy&&!r.emergency?COL_WARN:COL_MUTED),0);
+      }
       // #163 emergency sensor: a fixed, non-selectable "EMERG" pill (green when it
       // is actively driving demand, gray on standby) instead of the On/Off toggle.
       // Clearing CLICKABLE alone makes it non-selectable (no click event fires, so
@@ -562,7 +703,14 @@ void renderMain(const DisplayState& s){ char b[128];
     else { gRowName[i][0]=0; lv_obj_add_flag(ro.row,LV_OBJ_FLAG_HIDDEN); } }
   if(wSysBody){ char sb[300];
     // #101: the "Bus:" line only exists on the bus-wired persona (hasBus).
-    if(s.hasBus)
+    if(s.therm.backed){   // #234: no compressor or gas valve to report on; say what the thermostat says
+      const char* lk; switch(s.therm.link){ case DisplayState::ThermLink::kOk: lk="connected"; break; case DisplayState::ThermLink::kHaDown: lk="Home Assistant not responding"; break;
+        case DisplayState::ThermLink::kThermDown: lk="unavailable"; break; default: lk="not seen yet"; }
+      char ag[24]; formatThermAge(s.therm.ageS,ag,sizeof(ag));
+      snprintf(sb,sizeof(sb),"Now running:   %s\nHouse:         %.1f\xC2\xB0 from %d rooms\nOutdoor:       %s%.0f\xC2\xB0\nThermostat:    %s\nLast report:   %s\nHeat source:   %s\nMode:          %s",
+        actName(s.action),(double)s.fusedTempC,(int)s.sensorCount, s.outdoorValid?"":"-- ",(double)s.outdoorTempC,
+        lk, ag[0]?ag:"--", s.therm.heatSource[0]?s.therm.heatSource:"--", modeName(s.mode)); }
+    else if(s.hasBus)
       snprintf(sb,sizeof(sb),"Now running:   %s\nReading:       %.1f\xC2\xB0 from %d rooms\nOutdoor:       %s%.0f\xC2\xB0\nCompressor:    %s\nGas modulation: %.0f%%\nBus:           %s\nMode:          %s",
         actName(s.action),(double)s.fusedTempC,(int)s.sensorCount, s.outdoorValid?"":"-- ",(double)s.outdoorTempC,
         s.compressorLockoutRemainS>0?"locked out":"ready",(double)s.gasModulationPct, s.busOk?"connected (listen-only)":"--", modeName(s.mode));
@@ -589,7 +737,8 @@ void renderMain(const DisplayState& s){ char b[128];
   // card, refreshed every renderMain like the old WiFi/Home status words were.
   if(wCatMode){ const char*mnm; switch(s.mode){ case UserMode::kHeat:mnm="Heat"; break; case UserMode::kCool:mnm="Cool"; break;
       case UserMode::kAuto:mnm="Auto"; break; case UserMode::kEmergencyHeat:mnm="Emergency heat"; break; default:mnm="Off"; }
-    snprintf(b,sizeof(b),"%s    Smart setpoints %s",mnm,uiSmartRecovery()?"on":"off");  // #183
+    if(s.therm.backed) snprintf(b,sizeof(b),"%s",mnm);   // #234: no Smart setpoints on a mirrored thermostat
+    else snprintf(b,sizeof(b),"%s    Smart setpoints %s",mnm,uiSmartRecovery()?"on":"off");  // #183
     setTxt(wCatMode,b); }
   if(wCatNet){ char ss[33],ip[20]; int8_t rs=0; bool wc=false; wifi_prov::status(ss,sizeof(ss),ip,sizeof(ip),&rs,&wc);
     snprintf(b,sizeof(b),"WiFi %s    %s    Home %s", wc?ss:"not set", wc?ip:"offline", s.mqttOk?"connected":"offline");
@@ -609,6 +758,7 @@ void renderMain(const DisplayState& s){ char b[128];
                       s.otaState==O::kStaged?"  \xE2\x80\xA2 update ready":"";
     snprintf(b,sizeof(b),"Firmware " SLYTHERM_FW_BUILD "%s",hint); setTxt(wCatSys,b); }
   renderSysOta(s);
+  renderDash(s);   // #234/#235: last, so it owns what it shows
   }
 
 // #76: push one 12 h-graph sample (~5 min cadence). Rings shift left so the
