@@ -158,6 +158,11 @@ Anyone picking this up should know these before transmitting.
   equipment.
 - **Heating control is unproven in the field.** The modulating gas path and the
   dual-fuel logic are host-tested only.
+- **A rejected demand is not acted on** (#162). The `0x83` echo is treated as
+  delivery, which is right. A rejection arrives as a separate dataflow frame
+  that the thermostat code does not route, and none was ever captured to
+  confirm its layout. The two-master stop in the safety design is therefore
+  inert on the live bus.
 - **Arrangement B is untested for transmit** (see above).
 - The decoder corrections in the table above that say "No".
 - **Furnace status polling** (#228) is implemented and off by default. It never
