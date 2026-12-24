@@ -48,8 +48,8 @@ determines the control path:
 | Wall unit | **Waveshare ESP32-S3-Touch-LCD-4.3B** — 800×480 RGB, GT911 touch, 16 MB flash / 8 MB PSRAM |
 | Furnace | Dettson Chinook **C105-MV** modulating gas + ECM (IFC R99G014) |
 | Heat pump | Gree, on 24 V |
-| Bus | **CT-485 / ClimateTalk** over RS-485, external 3.3 V transceiver (explicit DE/RE) |
-| Satellite (planned) | Guition **JC-ESP32P4-M3** (ESP32-P4 + C6, 32 MB PSRAM) — room panels |
+| Bus | **CT-485 / ClimateTalk** over RS-485, on the 4.3B board's onboard isolated transceiver (auto-direction) |
+| Room panels | Guition **JC-ESP32P4-M3** (ESP32-P4 + C6, 32 MB PSRAM), in service since July 2026; a second ESP32-S3 4.3B also runs as a panel |
 
 ## Features
 
@@ -63,10 +63,19 @@ determines the control path:
 
 ## Status
 
-🟢 **Active development.** Wall-unit firmware + LVGL UI are running on hardware; control runs
-**demands-disabled** and the CT-485 bus is **listen-only** pending transceiver bring-up. Phase 0
-equipment inventory is complete (furnace C105-MV, CT-485 confirmed). Roadmap in
-[Issues](https://github.com/SlyWombat/SlyTherm/issues).
+SlyTherm has two modes. They share the wall UI, room-sensor fusion, presence, OTA and diagnostics.
+
+| Mode | What drives the equipment | State |
+| --- | --- | --- |
+| **CT-485 thermostat** | SlyTherm, directly over the furnace's CT-485 bus | 🧊 **Frozen 2026-12-24.** Drove cooling on a real Dettson Chinook for four weeks (July to August 2026), then listened to the OEM thermostat until December. It builds and its host tests pass, but it is no longer tested against a real furnace. |
+| **Dashboard** | Any thermostat Home Assistant exposes; SlyTherm panels sit on top | 🟢 **Active**, in design ([#233](https://github.com/SlyWombat/SlyTherm/issues/233)) |
+
+The reference house moved to a conventional 24 V dual-fuel thermostat in December 2026, so the
+CT-485 work is kept here for people with communicating furnaces.
+[`docs/17-ct485-field-report.md`](docs/17-ct485-field-report.md) says what was proven on the real
+bus, what the captures corrected, and what is still open: heating was never run under SlyTherm's
+control, and the commissioning safety matrix was never signed off. Most of this README describes
+the CT-485 mode.
 
 ## Repo layout
 
@@ -102,6 +111,7 @@ No-toolchain option: the [`web/installer/`](web/installer/) browser flasher.
 | [`docs/05-firmware-plan.md`](docs/05-firmware-plan.md) | Phased firmware plan, module layout, PlatformIO setup |
 | [`docs/06-home-assistant.md`](docs/06-home-assistant.md) | MQTT discovery, HA climate entity, diagnostics |
 | [`docs/08-firmware-platform-decision.md`](docs/08-firmware-platform-decision.md) | Decision record: custom PlatformIO + LVGL for the wall unit |
+| [`docs/17-ct485-field-report.md`](docs/17-ct485-field-report.md) | **CT-485 field report**: five months on a real furnace, protocol corrections, what is left open |
 | [`docs/ui-flows/`](docs/ui-flows/) | Locked UI mockups (home, nav, presets, sensors, diag) |
 | [`docs/ORDERING.md`](docs/ORDERING.md) | Bill of materials with purchasing links |
 

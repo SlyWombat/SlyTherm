@@ -1,5 +1,12 @@
 # 02 — The ClimateTalk / CT-485 Protocol
 
+> **Read [`17-ct485-field-report.md`](17-ct485-field-report.md) alongside this.** Five months of
+> real-furnace capture corrected several points below, and where the two differ the field report
+> wins: the coordinator's node type is `0xA5`, not `0xA6`; the source address does not identify
+> the sender (use the source node type); `sendParamHi` is the Set Control command code only under
+> send method `0x01`; `0x61` SUBSYSTEM_BUSY travels furnace to thermostat; and the coordinator
+> role moved from the furnace to the OEM thermostat on 2026-08-27.
+
 Reconstructed from three independent open-source implementations whose constants cross-validate each other — [`kpishere/Net485`](https://github.com/kpishere/Net485) (C++, authoritative for physical layer + checksum + token state machine), [`kdschlosser/ClimateTalk`](https://github.com/kdschlosser/ClimateTalk) (Python, most complete message/command model), and [`esphome-econet`](https://github.com/esphome-econet/esphome-econet) (Rheem EcoNet, a *variant* — useful plumbing reference, **different framing/CRC**) — plus the NEMA CT-485 standard descriptions.
 
 **Confidence:** values agreed by two code bases are high-confidence. Two things **must be confirmed empirically by sniffing** (§8): the **exact message + byte that drives modulation on this specific furnace** (Chinook range is **40–100 %**, low fire = 40 % — not 0–100 %), and the **demand payload byte offsets**, which are single-sourced and internally inconsistent in the prior art (§5a).
