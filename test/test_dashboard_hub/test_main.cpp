@@ -625,6 +625,27 @@ static void test_on_board_sensor_is_a_fallback_row() {
   TEST_ASSERT_TRUE(ob.get("slytherm/state/rooms").find("\"n\":4") != std::string::npos);
 }
 
+// Found on the wall, 2026-12-24: the board's own sensor reads warm and is heard
+// first after a boot. The house temperature then crept towards the rooms at
+// the furnace-safe slew rate and was wrong for over half an hour.
+static void test_house_temperature_snaps_to_the_rooms_after_boot() {
+  Hub h;
+  h.onConnect(at(1));
+  for (uint32_t s = 1; s <= 30; ++s) { h.feedLocal(24.0f, at(s)); h.tick(at(s)); }
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 24.0f, h.fused().value);     // nothing else to go on yet
+  h.onMessage("slytherm/config/sensors", kRoster, at(31));
+  feedRooms(h, 31);                                            // 17.7 .. 20.4
+  h.feedLocal(24.0f, at(31));
+  h.tick(at(31));
+  TEST_ASSERT_TRUE(h.fused().valid);
+  TEST_ASSERT_FALSE(h.fused().degraded);
+  TEST_ASSERT_TRUE_MESSAGE(h.fused().value <= 20.45f && h.fused().value >= 17.65f,
+                           "the first fusion from real rooms must not carry the local reading");
+  // and it stays with the rooms
+  for (uint32_t s = 32; s < 200; s += 10) { feedRooms(h, s); h.feedLocal(24.0f, at(s)); h.tick(at(s)); }
+  TEST_ASSERT_TRUE(h.fused().value <= 20.45f && h.fused().value >= 17.65f);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_connect_announces_and_retires_the_old_thermostat);
@@ -647,5 +668,6 @@ int main() {
   RUN_TEST(test_quiet_house_publishes_little_and_heartbeats);
   RUN_TEST(test_nothing_is_published_while_offline);
   RUN_TEST(test_on_board_sensor_is_a_fallback_row);
+  RUN_TEST(test_house_temperature_snaps_to_the_rooms_after_boot);
   return UNITY_END();
 }

@@ -177,6 +177,11 @@ class SensorFusion {
   void setStuckPeerDeltaC(float c);         // [0.2, 5.0] peer disagreement threshold (#153)
   void setStuckCeilingS(uint32_t s);        // >= kStuckWindowMinS; peerless/absolute limit (#153)
   void setSlewCPerMin(float cPerMin);
+  // A display has no furnace to protect: when the set of sources changes
+  // (a room joins or leaves, or the local fallback hands over), show the new
+  // fusion at once instead of creeping to it at the slew limit. Off by
+  // default: a controller wants the slew.
+  void setSnapOnSetChange(bool on) { snapOnSetChange_ = on; }
   void setOccupiedWeight(float w);          // >= 1.0
   void setOutlierC(float c);
   void setLocalDisagreeAlarmC(float c);
@@ -244,6 +249,7 @@ class SensorFusion {
   bool hasOutput_ = false;   // false at boot and after any all-bad interval
   float ema_ = 0.0f;
   float output_ = 0.0f;
+  bool snapOnSetChange_ = false;
   bool slewActive_ = false;  // engaged on participant-set change, released on catch-up
   uint16_t lastMask_ = 0;
   // #153 coast anchors: time/tier of the last GOOD (non-coasting) evaluation.

@@ -309,7 +309,7 @@ FusedTemp SensorFusion::fusedTemp(uint32_t nowS) {
     return out;
   }
 
-  if (!hasOutput_) {
+  if (!hasOutput_ || (snapOnSetChange_ && mask != lastMask_)) {
     ema_ = raw;
     output_ = raw;
     hasOutput_ = true;

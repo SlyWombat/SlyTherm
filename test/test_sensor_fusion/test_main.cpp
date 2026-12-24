@@ -912,6 +912,30 @@ static void test_coast_carries_degraded_lockout() {
                     static_cast<int>(r.tier));
 }
 
+// Display use: a change in the set of sources shows at once (opt-in); the
+// default keeps the slew, as every test above relies on.
+static void test_snap_on_set_change_is_opt_in() {
+  for (int snap = 0; snap < 2; ++snap) {
+    SensorFusion f = makeFusion();
+    f.setSnapOnSetChange(snap == 1);
+    f.registerSensor(kA);
+    f.registerSensor(kB);
+    f.registerSensor(kC);
+    for (uint32_t t = 0; t <= 300; t += 30) {
+      f.update(kA, jitter(24.0f, static_cast<int>(t / 30)), Occupancy::kUnknown, t);
+      f.fusedTemp(t);
+    }
+    // two cooler sensors join
+    f.update(kA, 24.0f, Occupancy::kUnknown, 330);
+    f.update(kB, 20.0f, Occupancy::kUnknown, 330);
+    f.update(kC, 20.0f, Occupancy::kUnknown, 330);
+    const FusedTemp r = f.fusedTemp(330);
+    TEST_ASSERT_TRUE(r.valid);
+    if (snap == 1) TEST_ASSERT_TRUE_MESSAGE(r.value < 22.0f, "snap: the new fusion shows at once");
+    else           TEST_ASSERT_TRUE_MESSAGE(r.value > 23.8f, "default: still slew-limited");
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_boot_state_invalid_no_demand);
@@ -952,5 +976,6 @@ int main() {
   RUN_TEST(test_coast_plausibility_band);
   RUN_TEST(test_coast_bridges_stuck_trip);
   RUN_TEST(test_coast_carries_degraded_lockout);
+  RUN_TEST(test_snap_on_set_change_is_opt_in);
   return UNITY_END();
 }

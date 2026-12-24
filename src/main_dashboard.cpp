@@ -28,6 +28,7 @@
 #include <WiFi.h>
 #include <time.h>
 
+#include <esp_mac.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 
@@ -400,7 +401,7 @@ void setup() {
 
   loadSettings();
   { uint8_t mac[6];
-    WiFi.macAddress(mac);
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);   // WiFi.macAddress() reads zeros until Wi-Fi has started
     snprintf(gCid, sizeof(gCid), "%02x%02x%02x", mac[3], mac[4], mac[5]);
     snprintf(gClientId, sizeof(gClientId), "slytherm-hub-%s", gCid); }
   gHub.setIdentity(gCid, SLYTHERM_FW_VERSION);

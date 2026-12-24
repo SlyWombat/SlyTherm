@@ -127,7 +127,10 @@ bool splitIdLeaf(const char* topic, const char* prefix, char* id, size_t idLen, 
 
 }  // namespace
 
-Hub::Hub(const Config& cfg) : cfg_(cfg), mirror_(cfg.mirror) {}
+Hub::Hub(const Config& cfg) : cfg_(cfg), mirror_(cfg.mirror) {
+  // Nothing is controlled from this number, so it follows the rooms at once.
+  fusion_.setSnapOnSetChange(true);
+}
 
 void Hub::setIdentity(const std::string& cid, const std::string& version) {
   cid_ = cid;
