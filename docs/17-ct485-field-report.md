@@ -90,7 +90,7 @@ is the **echo of the request** and is the reliable sign a demand was accepted
 
 | Assumption | What the wire showed | Issue | In the code? |
 | --- | --- | --- | --- |
-| The coordinator's node type is `0xA6` | It is **`0xA5`** on every one of 44,452 coordinator frames | #205 | **No.** `NodeType::kCoordinator` is still `0xA6` |
+| The coordinator's node type is `0xA6` | It is **`0xA5`** on every one of 44,452 coordinator frames | #205 | Yes, since 2026-12-24; a replay test checks it against a capture |
 | The source address identifies who sent a frame | It does not. The OEM thermostat transmits from `0xFF` and is only node 1 as a destination. **Use the source node type.** | #205 | Control path unaffected; analysis tools must key on node type |
 | `sendParamHi` is the Set Control command code | Only when `sendMethod` is `0x01`. Under `0x02` the command is `payload[0]`. | #209 | Yes, since 2026-12-24 (PR #215); host-tested, never run on a bus |
 | A `0x03` frame carries a demand | 94.5 % of received `0x03` frames carry the 17-byte network body instead. That body appears under **every** message type. Gate on the dataflow bit. | #204 | Header logging shipped in v1.4.6; the decode gate was merged 2026-12-24 (PR #216), host-tested only. Only the sniffer's summary decoder was affected, never the control path |
@@ -180,10 +180,13 @@ label so they stay findable.
 
 1. Read [`04-safety.md`](04-safety.md) first. Keep the OEM thermostat and a
    known way back to it.
-2. Start listen-only. The stack boots silent and stays silent unless transmit
+2. Look at the real traffic first. [`captures/curated/`](../captures/curated/README.md) holds
+   ten short captures from this furnace, with tests that replay them through
+   both decoders.
+3. Start listen-only. The stack boots silent and stays silent unless transmit
    is compiled in and switched on. `tools/ct485cap.py` captures and
    `tools/ct485_decode.py` decodes.
-3. Work out which arrangement your bus is in, and which device is the
+4. Work out which arrangement your bus is in, and which device is the
    coordinator, from the Set Address frames before planning any takeover.
-4. Check your equipment's node types and demand behaviour against sections 3
+5. Check your equipment's node types and demand behaviour against sections 3
    and 4. Other ClimateTalk furnaces will differ.

@@ -1,5 +1,10 @@
 # Bus captures
 
+> **Start with [`curated/`](curated/README.md).** It holds ten short cuts from five months on a
+> real furnace, each replayed by a test. The CT-485 mode is frozen
+> ([`docs/17-ct485-field-report.md`](../docs/17-ct485-field-report.md)); the procedure below is kept
+> for anyone capturing from their own equipment.
+
 Raw RS-485/CT-485 hex dumps from Phase 1 sniffing go here. Large raw files are
 gitignored (see .gitignore); commit only small curated/annotated captures used as
 parser test fixtures (e.g. `*.annotated.txt`).

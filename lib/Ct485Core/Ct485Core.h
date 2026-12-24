@@ -54,7 +54,9 @@ enum HeaderOffset : uint8_t {
 
 // ---------- Addresses & subnets (docs/02 §6) ----------
 constexpr uint8_t kAddrBroadcast   = 0x00;
-constexpr uint8_t kAddrThermostat  = 0x01;  // thermostat/zone control always node 1
+constexpr uint8_t kAddrThermostat  = 0x01;  // thermostat/zone control is node 1 as a DESTINATION.
+                                            // An OEM thermostat that is also coordinator sends
+                                            // from 0xFF: tell senders apart by node type (#205)
 constexpr uint8_t kAddrVirtualSub  = 0xF1;
 constexpr uint8_t kAddrArbitration = 0xFE;
 constexpr uint8_t kAddrCoordinator = 0xFF;
@@ -88,7 +90,8 @@ enum class NodeType : uint8_t {
   kCrossover      = 0x09,  // ...or as crossover/OBBI (docs/02 §8) — never assume
   kUnitaryControl = 0x0C,
   kZoneControl    = 0x15,
-  kCoordinator    = 0xA6,
+  kCoordinator    = 0xA5,  // field-confirmed on 44,452 coordinator frames (#205); the
+                           // reference sources said 0xA6
 };
 
 // ---------- Message types, header offset 7 (docs/02 §4). Response = request | 0x80 ----------

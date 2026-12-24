@@ -84,7 +84,7 @@ NODE_TYPE_NAMES = {
     0x09: "CROSSOVER_OBBI",
     0x0C: "UNITARY_CONTROL",
     0x15: "ZONE_CONTROL",
-    0xA6: "COORDINATOR",
+    0xA5: "COORDINATOR",        # field-confirmed (#205); prior art said 0xA6
 }
 
 ADDR_NAMES = {
@@ -198,6 +198,7 @@ class Frame:
                                     # subnet/sendMethod/param/nodeType/pktNum are
                                     # zero-filled, checksum recomputed
     truncated: bool = False         # telnet mirror clips payloads at 16 bytes
+    tx: bool = False                # a [ct485-tx] line: SlyTherm sent this frame
 
     @property
     def dst(self) -> int: return self.raw[OFF_DST]
@@ -301,12 +302,13 @@ LONG_HEX_RE = re.compile(r"^[0-9A-Fa-f]+$")
 # fields stay zero-filled, as they were for every frame captured before the
 # firmware change. They cannot be backfilled.
 SUMMARY_RE = re.compile(
-    r"\[ct485\]\s+(\d+)\s+([0-9A-Fa-f]{2})>([0-9A-Fa-f]{2})"
+    r"\[ct485(?:-tx)?\]\s+(\d+)\s+([0-9A-Fa-f]{2})>([0-9A-Fa-f]{2})"
     r"\s+t([0-9A-Fa-f]{2})\s+l(\d+)"
     r"(?:\s+sn([0-9A-Fa-f]{2})\s+sm([0-9A-Fa-f]{2})\s+sp([0-9A-Fa-f]{2})"
     r"\s+nt([0-9A-Fa-f]{2})\s+pk([0-9A-Fa-f]{2}))?"
     r"((?:\s+[0-9A-Fa-f]{2})*)\s*$")
-CONT_RE = re.compile(r"\[ct485\+\]\s+(\d+)\s+(\d+)((?:\s+[0-9A-Fa-f]{2})+)\s*$")
+CONT_RE = re.compile(r"\[ct485\+(?:tx)?\]\s+(\d+)\s+(\d+)((?:\s+[0-9A-Fa-f]{2})+)\s*$")
+TX_TAG = "[ct485-tx]"   # a frame SlyTherm itself transmitted (same layout as RX)
 REJ_RE = re.compile(r"\[ct485-rej\]\s+(\d+)\s+(\d+)((?:\s+[0-9A-Fa-f]{2})+)\s*$")
 STATS_RE = re.compile(r"\[ct485-stats\]\s")
 
@@ -356,7 +358,8 @@ def parse_summary_line(line: str) -> Frame | None:
     if ts_ms is None:
         ts_ms = float(m.group(1))
     return Frame(raw=build_frame(header, payload), ts_ms=ts_ms,
-                 synthesized=True, truncated=declared > len(payload))
+                 synthesized=True, truncated=declared > len(payload),
+                 tx=TX_TAG in line)
 
 
 class TelnetAssembler:

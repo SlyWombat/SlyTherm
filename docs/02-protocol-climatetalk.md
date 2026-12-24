@@ -198,7 +198,7 @@ Issued via **Set Control Command (`0x03`)**. The command code is **`payload[0]` 
 
 **Address map (Net485):** `0x00` broadcast · `0x01` primary (**thermostat default ID = 1**) · V1 range `0x01–0x0E` · V2 range `0x10–0x3E` · diagnostics `0x55–0x5A` · `0xC0` network-analysis (restricted) · `0xF1` virtual-sub · `0xFE` NAD/arbitration · `0xFF` coordinator. Subnets: `0x00`/`0x01`/`0x02`/`0x03`.
 
-**Node-type codes (offset 6):** `0x01` thermostat · **`0x02` gas furnace (IFC)** · `0x03` air handler · `0x04` AC · **`0x05` heat pump** · `0x06` electric furnace · `0x09` crossover/OBBI · `0x0C` unitary control · `0x15` zone control · `0xA6` network coordinator.
+**Node-type codes (offset 6):** `0x01` thermostat · **`0x02` gas furnace (IFC)** · `0x03` air handler · `0x04` AC · **`0x05` heat pump** · `0x06` electric furnace · `0x09` crossover/OBBI · `0x0C` unitary control · `0x15` zone control · `0xA5` network coordinator (the reference sources say `0xA6`; this furnace and its OEM thermostat both send `0xA5`, #205).
 
 **AutoNet join sequence:**
 
