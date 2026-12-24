@@ -1,0 +1,231 @@
+# SlyTherm dashboard mode: the thermostat bridge (design: issue #234).
+#
+# In dashboard mode the SlyTherm hub is NOT the thermostat. This automation
+# puts a real thermostat (any `climate` entity) onto MQTT for the hub and its
+# wall panels, and applies the changes people make on the panels:
+#
+#   slytherm/bridge/state   retained JSON, on every change and once a minute
+#   slytherm/bridge/cmd     the hub asks for a new target or mode
+#
+# The once-a-minute publish is the heartbeat the panels use to know that Home
+# Assistant is alive. There is no acknowledgement of a command: the panels
+# wait for the thermostat's own state to come back on slytherm/bridge/state.
+#
+# Temperatures are Celsius. A Home Assistant set to Fahrenheit is not
+# supported yet.
+blueprint:
+  name: "SlyTherm: thermostat bridge (dashboard mode)"
+  description: >-
+    Shows a thermostat on SlyTherm wall panels and lets the panels change its
+    target and mode. Needs the MQTT integration on the same broker as the
+    SlyTherm hub. Make one automation from this blueprint.
+  domain: automation
+  author: SlyWombat
+  input:
+    thermostat:
+      name: Thermostat
+      description: The climate entity the panels show and control.
+      selector:
+        entity:
+          domain: climate
+    setpoint_floor:
+      name: Lowest target the panels may set
+      description: >-
+        A panel request below this is raised to it. The thermostat's own
+        minimum also applies.
+      default: 10
+      selector:
+        number:
+          min: 5
+          max: 25
+          step: 0.5
+          unit_of_measurement: "°C"
+    setpoint_ceiling:
+      name: Highest target the panels may set
+      description: >-
+        A panel request above this is lowered to it. The thermostat's own
+        maximum also applies.
+      default: 28
+      selector:
+        number:
+          min: 18
+          max: 35
+          step: 0.5
+          unit_of_measurement: "°C"
+    heat_source_entity:
+      name: Heat source (optional)
+      description: >-
+        An entity that says which heat source is in use, for dual-fuel
+        houses. A switch or binary sensor shows the two texts below; any
+        other entity shows its state as text.
+      default: []
+      selector:
+        entity:
+          multiple: false
+    heat_source_on_text:
+      name: Text when the heat source entity is on
+      default: Gas
+      selector:
+        text:
+    heat_source_off_text:
+      name: Text when the heat source entity is off
+      default: Heat pump
+      selector:
+        text:
+    tariff_entity:
+      name: Electricity tariff period (optional)
+      description: A sensor whose state is the current period, such as "Off-Peak".
+      default: []
+      selector:
+        entity:
+          domain: sensor
+          multiple: false
+    price_entity:
+      name: Electricity price now (optional)
+      description: A sensor with the current price per kWh.
+      default: []
+      selector:
+        entity:
+          domain: sensor
+          multiple: false
+    outdoor_entity:
+      name: Outdoor temperature (optional)
+      default: []
+      selector:
+        entity:
+          domain: sensor
+          device_class: temperature
+          multiple: false
+
+variables:
+  thermostat: !input thermostat
+  setpoint_floor: !input setpoint_floor
+  setpoint_ceiling: !input setpoint_ceiling
+  heat_source_entity: !input heat_source_entity
+  heat_source_on_text: !input heat_source_on_text
+  heat_source_off_text: !input heat_source_off_text
+  tariff_entity: !input tariff_entity
+  price_entity: !input price_entity
+  outdoor_entity: !input outdoor_entity
+  # What a panel may ask for: the tighter of this blueprint's limits and the
+  # thermostat's own.
+  limit_low: >-
+    {{ [setpoint_floor | float(10), state_attr(thermostat, 'min_temp') | float(5)] | max }}
+  limit_high: >-
+    {{ [setpoint_ceiling | float(28), state_attr(thermostat, 'max_temp') | float(35)] | min }}
+
+trigger:
+  - platform: state
+    entity_id: !input thermostat
+    id: state
+  - platform: time_pattern
+    minutes: "/1"
+    id: beat
+  - platform: homeassistant
+    event: start
+    id: start
+  - platform: mqtt
+    topic: slytherm/bridge/cmd
+    id: cmd
+
+action:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: cmd
+        sequence:
+          - variables:
+              cmd: "{{ trigger.payload_json | default({}) }}"
+          - choose:
+              # One target.
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ cmd is mapping and cmd.get('type') == 'setpoint'
+                         and cmd.get('targetC') is number }}
+                sequence:
+                  - service: climate.set_temperature
+                    target:
+                      entity_id: !input thermostat
+                    data:
+                      temperature: >-
+                        {{ [[cmd.targetC | float, limit_low | float] | max,
+                            limit_high | float] | min }}
+              # A low and a high target (two-setpoint modes).
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ cmd is mapping and cmd.get('type') == 'setpoint'
+                         and cmd.get('lowC') is number and cmd.get('highC') is number
+                         and cmd.lowC <= cmd.highC }}
+                sequence:
+                  - service: climate.set_temperature
+                    target:
+                      entity_id: !input thermostat
+                    data:
+                      target_temp_low: >-
+                        {{ [[cmd.lowC | float, limit_low | float] | max,
+                            limit_high | float] | min }}
+                      target_temp_high: >-
+                        {{ [[cmd.highC | float, limit_low | float] | max,
+                            limit_high | float] | min }}
+              # Mode, only one the thermostat lists.
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ cmd is mapping and cmd.get('type') == 'mode'
+                         and cmd.get('mode') in (state_attr(thermostat, 'hvac_modes') or []) }}
+                sequence:
+                  - service: climate.set_hvac_mode
+                    target:
+                      entity_id: !input thermostat
+                    data:
+                      hvac_mode: "{{ cmd.mode }}"
+  # Every run ends by publishing the state: on a change, on the heartbeat, at
+  # start, and after a command (the change itself publishes again when the
+  # thermostat reports it).
+  - variables:
+      st: "{{ states(thermostat) }}"
+      ok: "{{ states(thermostat) not in ['unavailable', 'unknown'] }}"
+      heat_source: >-
+        {% if heat_source_entity %}
+          {% set s = states(heat_source_entity) %}
+          {% if s == 'on' %}{{ heat_source_on_text }}
+          {% elif s == 'off' %}{{ heat_source_off_text }}
+          {% elif s not in ['unavailable', 'unknown'] %}{{ s }}
+          {% endif %}
+        {% endif %}
+      tariff: >-
+        {% if tariff_entity and states(tariff_entity) not in ['unavailable', 'unknown'] %}
+          {{ states(tariff_entity) }}
+        {% endif %}
+  - service: mqtt.publish
+    data:
+      topic: slytherm/bridge/state
+      retain: true
+      payload: >-
+        {{ {
+          'v': 1,
+          'ts': now().timestamp() | int,
+          'ok': ok,
+          'mode': st if ok else none,
+          'modes': (state_attr(thermostat, 'hvac_modes') or []) | list,
+          'action': state_attr(thermostat, 'hvac_action'),
+          'targetC': state_attr(thermostat, 'temperature'),
+          'lowC': state_attr(thermostat, 'target_temp_low'),
+          'highC': state_attr(thermostat, 'target_temp_high'),
+          'currentC': state_attr(thermostat, 'current_temperature'),
+          'rh': state_attr(thermostat, 'current_humidity'),
+          'minC': state_attr(thermostat, 'min_temp'),
+          'maxC': state_attr(thermostat, 'max_temp'),
+          'reported': (states[thermostat].last_reported | as_timestamp | int)
+                      if states[thermostat] else none,
+          'heatSource': (heat_source | trim)[:15] if heat_source | trim else none,
+          'tariff': (tariff | trim)[:15] if tariff | trim else none,
+          'price': states(price_entity) | float(none) if price_entity else none,
+          'outdoorC': states(outdoor_entity) | float(none) if outdoor_entity else none
+        } | to_json }}
+
+# queued: a command that arrives during a publish is not dropped.
+mode: queued
+max: 10

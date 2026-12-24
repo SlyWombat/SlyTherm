@@ -58,6 +58,25 @@ static void test_parse_full_state() {
   TEST_ASSERT_EQUAL_FLOAT(9.4f, s.outdoorC);
 }
 
+// Byte for byte what Home Assistant 2026.12.2 published from the blueprint in
+// tools/ha_bridge_e2e.sh: compact JSON, nulls for what the thermostat lacks.
+static void test_parse_payload_as_home_assistant_emits_it() {
+  BridgeState s;
+  TEST_ASSERT_TRUE(parseBridgeStateJson(
+      "{\"v\":1,\"ts\":1798122597,\"ok\":true,\"mode\":\"heat\",\"modes\":[\"heat\",\"off\"],"
+      "\"action\":\"idle\",\"targetC\":20.0,\"lowC\":null,\"highC\":null,\"currentC\":20.4,"
+      "\"rh\":null,\"minC\":5.0,\"maxC\":30.0,\"reported\":1798122597,\"heatSource\":\"Gas\","
+      "\"tariff\":\"Mid-Peak\",\"price\":0.146,\"outdoorC\":9.4}", s));
+  TEST_ASSERT_TRUE(s.ok);
+  TEST_ASSERT_EQUAL_HEX8(kModeBitOff | kModeBitHeat, s.modesMask);
+  TEST_ASSERT_TRUE(s.hasTarget);
+  TEST_ASSERT_EQUAL_FLOAT(20.0f, s.targetC);
+  TEST_ASSERT_FALSE(s.hasRange);
+  TEST_ASSERT_FALSE(s.hasRh);
+  TEST_ASSERT_EQUAL_UINT32(1798122597u, s.reported);
+  TEST_ASSERT_EQUAL_STRING("Mid-Peak", s.tariff);
+}
+
 static void test_parse_minimal_and_optional_fields() {
   BridgeState s;
   TEST_ASSERT_TRUE(parseBridgeStateJson(
@@ -432,6 +451,7 @@ static void test_legacy_setpoints() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_full_state);
+  RUN_TEST(test_parse_payload_as_home_assistant_emits_it);
   RUN_TEST(test_parse_minimal_and_optional_fields);
   RUN_TEST(test_parse_two_setpoint_mode);
   RUN_TEST(test_parse_unavailable_thermostat);

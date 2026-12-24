@@ -8,11 +8,49 @@ ha/
 │   ├── slytherm_starter.yaml               # schedules / vacation / alerts / presence (gap G3)
 │   └── slytherm_sensors.yaml               # live room-sensor bridge → the wall unit (issue #22)
 └── blueprints/
+    ├── slytherm_thermostat_bridge.yaml     # dashboard mode: thermostat <-> hub over MQTT (#234)
     ├── slytherm_presence_away.yaml         # reusable presence -> Away automation
     ├── slytherm_filter_reminder.yaml       # reusable runtime-hours reminder
     ├── slytherm_accessory_humidity.yaml    # standalone humidifier/dehumidifier coordination
     └── slytherm_accessory_hrv.yaml         # standalone HRV/ventilator duty cycling
 ```
+
+> **Two modes.** Most of this folder was written for SlyTherm acting as the
+> thermostat on a communicating furnace (CT-485 mode, now frozen). For
+> **dashboard mode**, where the panels sit on top of a thermostat you already
+> have in Home Assistant, the only piece you need from here is the thermostat
+> bridge below, plus the room-sensor package (`slytherm_sensors.yaml`).
+
+## Dashboard mode: the thermostat bridge
+
+`blueprints/slytherm_thermostat_bridge.yaml` puts one `climate` entity onto MQTT
+for the SlyTherm hub and applies the changes people make on the panels. The
+hub firmware for this mode is still being built (issue #234); the blueprint
+and its wire contract are ready.
+
+1. Home Assistant and the hub must use the same MQTT broker.
+2. Copy the blueprint into `<config>/blueprints/automation/slytherm/` (or
+   import it), then **Settings → Automations → Create → from blueprint**.
+3. Pick the thermostat. Optionally pick a heat-source entity, a tariff-period
+   sensor, a price sensor and an outdoor temperature sensor; the panels show
+   whichever you give.
+4. Set the lowest and highest target a panel may set (10 and 28 °C to start).
+
+**Verify** by listening to `slytherm/bridge/state`: a JSON message arrives at
+once and then every minute. Publishing
+`{"type":"setpoint","targetC":21}` to `slytherm/bridge/cmd` should move the
+thermostat.
+
+What to know:
+
+- Anything that can publish to your broker can change the thermostat, within
+  the limits from step 4. That is the same trust the rest of `slytherm/cmd/*`
+  already has.
+- The heat source, tariff, price and outdoor values follow within a minute of
+  changing. Thermostat changes are sent at once.
+- Celsius only for now.
+- `tools/ha_bridge_e2e.sh` checks the blueprint end to end in a throwaway
+  Home Assistant container. It does not touch your real one.
 
 ## Install
 
