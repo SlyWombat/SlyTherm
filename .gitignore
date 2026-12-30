@@ -42,3 +42,6 @@ web/installer/firmware/
 
 # Local flash staging (esptool scratch)
 .flashtmp/
+
+# Too large for git: source link and full text are in docs/manuals/
+docs/manuals/gree-flexx-service-manual.pdf
